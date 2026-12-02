@@ -1,0 +1,28 @@
+# Environment and local secrets
+.env
+.env.local
+.env.*.local
+backend/appsettings.Development.json
+backend/appsettings.*.local.json
+
+# .NET build artifacts
+backend/bin/
+backend/obj/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Node / Vite frontend artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+*.local
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

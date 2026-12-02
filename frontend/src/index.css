@@ -1,0 +1,286 @@
+@import "tailwindcss";
+
+:root {
+  /* Light Corporate Canvas & Elevated Surfaces */
+  --bg-porcelain: #F8FAFC;
+  --surface-white: #FFFFFF;
+  --surface-ice: #EBF3FB;
+  --surface-subtle: #F1F5F9;
+
+  /* Crisp Borders */
+  --border-subtle: #D8E4F0;
+  --border-strong: #CBD5E1;
+  --border-blue: rgba(0, 91, 159, 0.34);
+  --border-gold: rgba(184, 134, 53, 0.44);
+
+  /* Ink & Typography */
+  --text-primary: #0D243C;
+  --text-body: #334E68;
+  --text-secondary: #627D98;
+
+  /* Brand Colors */
+  --brand-blue: #005B9F;
+  --brand-blue-deep: #00467C;
+  --accent-gold: #B88635;
+  --accent-gold-bright: #C59648;
+  --accent-gold-light: #DFB86E;
+
+  /* Operational Health & Severity States */
+  --status-online: #059669;
+  --status-degraded: #D97706;
+  --status-stale: #D97706;
+  --status-offline: #DC2626;
+
+  --severity-critical: #DC2626;
+  --severity-high: #EA580C;
+  --severity-medium: #D97706;
+  --severity-low: #005B9F;
+
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-porcelain);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    color-scheme: light;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-telemetry {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature Metallic Champagne Gold gradient for Buddy branding */
+.text-buddy-gold-gradient {
+  background: linear-gradient(135deg, #8B5E1A 0%, #B88635 28%, #DFB86E 52%, #B88635 76%, #8F641D 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-buddy-gold-gradient {
+  background: linear-gradient(135deg, #9A6D22 0%, #DFB86E 50%, #A97B2C 100%);
+}
+
+.command-backdrop {
+  background-color: var(--bg-porcelain);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(0, 91, 159, 0.05), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 95% 15%, rgba(197, 150, 72, 0.045), transparent 55%),
+    linear-gradient(to right, rgba(0, 91, 159, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 91, 159, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+@layer components {
+  .glass-panel {
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 8px 28px -6px rgba(13, 36, 60, 0.06),
+      0 2px 6px -2px rgba(13, 36, 60, 0.04);
+  }
+
+  .glass-panel-hover:hover {
+    border-color: var(--border-blue);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 1),
+      0 14px 34px -8px rgba(0, 91, 159, 0.12),
+      0 0 18px -6px rgba(197, 150, 72, 0.16);
+  }
+}
+
+@keyframes command-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 91, 159, 0.06) 45%,
+    rgba(197, 150, 72, 0.08) 55%,
+    transparent 100%
+  );
+  animation: command-shimmer 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer::after {
+    animation: none;
+  }
+}
+
+/* Crisp Light Corporate Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F1F5F9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+  border: 2px solid #F1F5F9;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 91, 159, 0.45);
+}
+
+/* Light-Mode Leaflet Command Map Styling (Clean Daylight OpenStreetMap) */
+.buddy-leaflet-container {
+  background: #EBF3FB;
+  font-family: var(--font-sans);
+}
+
+.buddy-leaflet-container .leaflet-tile-pane {
+  filter: saturate(92%) contrast(98%) brightness(101%);
+}
+
+.buddy-leaflet-container .leaflet-control-zoom {
+  border: 1px solid #D8E4F0 !important;
+  border-radius: 0.75rem !important;
+  overflow: hidden;
+  box-shadow: 0 8px 20px -6px rgba(13, 36, 60, 0.14) !important;
+}
+
+.buddy-leaflet-container .leaflet-control-zoom a {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  color: #0D243C !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.buddy-leaflet-container .leaflet-control-zoom a:hover {
+  background-color: #EBF3FB !important;
+  color: #005B9F !important;
+}
+
+.buddy-leaflet-container .leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #627D98 !important;
+  font-size: 10px !important;
+  padding: 2px 8px !important;
+  border-top-left-radius: 0.5rem;
+  border-top: 1px solid #D8E4F0;
+  border-left: 1px solid #D8E4F0;
+  backdrop-filter: blur(8px);
+}
+
+.buddy-leaflet-container .leaflet-control-attribution a {
+  color: #005B9F !important;
+}
+
+.buddy-leaflet-container .leaflet-popup-pane {
+  z-index: 800 !important;
+}
+
+.buddy-leaflet-container .leaflet-popup {
+  z-index: 800;
+}
+
+.buddy-leaflet-container .leaflet-popup-content-wrapper {
+  background: #FFFFFF !important;
+  color: #0D243C !important;
+  border: 1px solid #D8E4F0;
+  border-radius: 0.875rem !important;
+  box-shadow: 0 16px 36px -8px rgba(13, 36, 60, 0.18) !important;
+}
+
+.buddy-leaflet-container .leaflet-popup-content {
+  margin: 10px 24px 10px 16px !important;
+}
+
+.buddy-leaflet-container .leaflet-popup-scrolled {
+  padding-right: 4px;
+}
+
+.buddy-leaflet-container .leaflet-popup-tip {
+  background: #FFFFFF !important;
+  border-right: 1px solid #D8E4F0;
+  border-bottom: 1px solid #D8E4F0;
+}
+
+.buddy-leaflet-container .leaflet-popup-close-button {
+  color: #627D98 !important;
+  padding: 6px 8px 0 0 !important;
+}
+
+.buddy-leaflet-container .leaflet-popup-close-button:hover {
+  color: #005B9F !important;
+}
+
+.buddy-map-tooltip.leaflet-tooltip {
+  background: #FFFFFF;
+  color: #0D243C;
+  border: 1px solid #D8E4F0;
+  border-radius: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  box-shadow: 0 6px 16px -4px rgba(13, 36, 60, 0.15);
+}
+
+.buddy-map-tooltip.leaflet-tooltip-top::before {
+  border-top-color: #D8E4F0;
+}
+
+.buddy-fleet-marker-root {
+  background: transparent;
+  border: none;
+}
+
+@keyframes buddy-marker-pulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.buddy-marker-pulse-ring {
+  animation: buddy-marker-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buddy-marker-pulse-ring {
+    animation: none;
+  }
+}
