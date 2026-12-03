@@ -2,6 +2,8 @@
 
 **Buddy Command Control Centre (CCC)** (*SteelBuddy / Vizag Profiles Group edition*) is a full-stack operations command and live CCTV control platform for shift coordination, real-time exception & SLA governance, dynamic RTSP-to-WebRTC CCTV monitoring, stockyard fleet GPS tracking, BI dashboard freshness oversight, shared touchscreen walls, and immutable audit logging.
 
+> **Operational User Manual:** For day-to-day control-room, supervisor, engineer, auditor, wall display, and administrator guides, see [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
+
 ---
 
 ## 1. Key Capabilities
