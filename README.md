@@ -1,304 +1,300 @@
 # Buddy Command Control Centre
 
-**SteelBuddy PlantConnect v1.1** (**Buddy Command Control Centre**, *Vizag Profiles Group — Visakhapatnam Pilot*) is a full-stack operations command platform for shift coordination, real-time exception & SLA management, CCTV recorder monitoring, stockyard fleet GPS tracking, BI dashboard freshness oversight, shared touchscreen walls, and immutable audit governance.
+**Buddy Command Control Centre (CCC)** (*SteelBuddy / Vizag Profiles Group edition*) is a full-stack operations command and live CCTV control platform for shift coordination, real-time exception & SLA governance, dynamic RTSP-to-WebRTC CCTV monitoring, stockyard fleet GPS tracking, BI dashboard freshness oversight, shared touchscreen walls, and immutable audit logging.
 
 ---
 
-## 1. Architecture Overview
+## 1. Key Capabilities
 
-| Layer | Technology Stack | Purpose |
-| :--- | :--- | :--- |
-| **Frontend (`frontend/`)** | React 19, TypeScript 5.7, Vite 6.2, Tailwind CSS v4 (`@tailwindcss/vite`), Framer Motion 14, Leaflet 1.9 + OpenStreetMap, Axios, Lucide Icons | Multi-role command UI, animated shared wall & idle screen, interactive daylight fleet GPS map, SCIM/RBAC management, and SLA audit views |
-| **Backend (`backend/`)** | ASP.NET Core `.NET 10` Web API, Entity Framework Core 10, `Npgsql.EntityFrameworkCore.PostgreSQL` 10, `JwtBearer`, ASP.NET Core Identity `PasswordHasher<User>`, Swashbuckle Swagger | REST API (`/api/v1/*` & `/api/system/status`), JWT authentication + hashed rotating refresh tokens, server-side site/duty scoping, SLA calculation, and PostgreSQL persistence |
-| **Database (`database/`)** | PostgreSQL 18 (13 domain tables + EF migrations, `uuid` keys, `timestamptz`, `jsonb`) | Source of truth for users, effective-dated RBAC roles, sites, assets, shifts/duties, fleet trips, incident timelines, wall layouts, and audit logs |
+- **Shift & Duty Governance (`/my-shift`, `/shifts`, `/supervisor`):** Strict server-side scoping for engineers, primary/backup duty handover acceptance, one-click cover transfers with automatic incident reassignment, roster copying, and supervisor coverage overview.
+- **Incident & SLA Management (`/incidents`):** Severity-based SLA acknowledgement windows (**Critical** `15m`, **High** `30m`, **Medium** `60m`, **Low** `240m`), append-only `incident_events` timelines, and mandatory supervisor/admin closure review for `Critical` incidents.
+- **Live CCTV & Dynamic MediaMTX Sync (`/cctv`, `/admin/sites-assets`):** Responsive `1 / 4 / 9 / 16` live WebRTC (WHEP) grids, full-wall single-camera zoom overlay, recorder/channel health checks, and real-time MediaMTX Control API (v3) path synchronization from PostgreSQL camera assets (`RtspUrl` + startup sync).
+- **Stockyard Fleet GPS & BI Freshness (`/fleet`, `/dashboards`):** Interactive daylight Leaflet + OpenStreetMap vehicle map with status-coded SVG truck markers, out-of-order late-GPS protection (`ignoredAsLateFix`), and BI dataset staleness alerting (`Operations:StaleSourceThresholdMinutes`).
+- **Touchscreen Command Wall (`/wall`):** `Mixed`, `CCTV`, `Fleet`, and `Dispatch` presets with `10s` polling, `1 / 4 / 9 / 16` CCTV grid, `Full Wall` toggles for both CCTV and Fleet panes, layout versioning/publish/rollback, and an inactivity brand idle screen (`/media/buddy-idle.mp4`) that wakes automatically on unacknowledged `Critical` incidents.
+- **RBAC, Health & Immutable Audit (`/admin/users`, `/health`, `/audit`, `/`, `/status`):** 8 RBAC roles, effective-dated site/asset grants, JWT + hashed rotating refresh tokens with reuse detection, source health retries, operational KPIs (`AnimatedNumber`), and filterable JSON audit trails.
 
-### Visual Brand Identity
-- **Canvas & Surfaces:** Crisp Porcelain White (`#F8FAFC`) canvas, elevated White (`#FFFFFF`) cards with ice-blue borders (`#D8E4F0`), and Deep Navy Ink (`#0D243C`) typography.
-- **Brand Accents:** Corporate Steel Blue (`#005B9F`) and Metallic Champagne Gold gradients (`#B88635` / `#C59648` / `#DFB86E`), anchored by the **SteelBuddy** corporate blue mark (`SteelBuddyLogo`), **Vizag Profiles Group** circular seal (`VizagProfilesEmblem`), metallic-gold italic **Buddy** wordmark, and translucent silk-wave canvas backdrop (`BuddySilkWaveBackdrop`).
-- **Focused Video Viewports & Daylight Map:** Deep Navy (`#0D243C`) is reserved for CCTV stream viewport containers while outer card headers/footers match the light UI; the Leaflet Fleet Map uses un-inverted daylight OpenStreetMap tiles.
+### Brand Assets
+- Porcelain White (`#F8FAFC`) canvas, `#FFFFFF` cards (`#D8E4F0` borders), Deep Navy Ink (`#0D243C`), Corporate Steel Blue (`#005B9F`), and Champagne Gold accents (`#B88635` / `#C59648` / `#DFB86E`).
+- Official static brand marks live in [`frontend/public/brand/steel-buddy-logo.png`](frontend/public/brand/steel-buddy-logo.png) and [`frontend/public/brand/vizag-profiles-logo.png`](frontend/public/brand/vizag-profiles-logo.png), paired with [`BuddySilkWaveBackdrop.tsx`](frontend/src/components/brand/BuddySilkWaveBackdrop.tsx) and the idle screen video [`frontend/public/media/buddy-idle.mp4`](frontend/public/media/buddy-idle.mp4).
 
 ---
 
-## 2. Project Structure
+## 2. System Architecture & Tech Stack
+
+| Layer / Service | Stack & Base Image | Role | Ports (Docker) |
+| :--- | :--- | :--- | :--- |
+| **`frontend`** | React `19.0`, TypeScript `~5.7.2`, Vite `^6.2.0`, Tailwind CSS v4 (`@tailwindcss/vite`), Framer Motion `^14.14.0`, Leaflet `^1.9.4`, Axios `^1.7.9`, Lucide React `^1.81.0` (`node:22-alpine` → `nginx:1.27-alpine`) | Serves production SPA bundle and reverse-proxies `/api/` and `/webrtc/` traffic | **`80:80`** (public) |
+| **`backend`** | ASP.NET Core `.NET 10` Web API (`net10.0`), EF Core `10`, `Npgsql.EntityFrameworkCore.PostgreSQL` `10.0.1`, `JwtBearer` `10.0.14`, Identity `PasswordHasher<User>`, Swashbuckle `10.3.1` (`sdk:10.0` → `aspnet:10.0`) | REST API (`/api/v1/*`, `/api/system/status`, `/health`), RBAC/SLA logic, EF Core persistence, MediaMTX v3 sync client & startup host service | `8080` (internal `ccc_internal` only) |
+| **`postgres`** | PostgreSQL (`postgres:16-alpine` in Docker; compatible with PostgreSQL 16–18 locally) | Persistent storage across 13 domain tables (`pgdata` named volume) | `5432` (internal `ccc_internal` only) |
+| **`mediamtx`** | MediaMTX (`bluenviron/mediamtx:1.21.4`) | Bridges camera `rtsp://` / `rtsps://` streams to WebRTC (WHEP); managed over Control API v3 by `backend` | **`8889:8889`** (WebRTC HTTP, optional direct), **`8189:8189/udp`** (ICE media), `9997` (Control API internal only) |
+
+### Reverse Proxy Traffic Flow (`deploy/nginx.conf`)
+- `GET /nginx-health` → lightweight Nginx container health probe (`200 ok`).
+- `/api/*` → proxied to `http://backend:8080` (`Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`).
+- `/webrtc/*` → proxied to `http://mediamtx:8889/` (strips `/webrtc/` prefix and rewrites MediaMTX `Location` headers back to `/webrtc/...` for WHEP session teardown).
+- `/*` → serves `/usr/share/nginx/html` with `try_files $uri $uri/ /index.html;` (`index.html` with `Cache-Control: no-cache`, `/assets/` cached `7d immutable`).
+
+---
+
+## 3. Repository Structure
 
 ```text
-c:\Users\naray\CCC\
+CCC/
+├── .env.example                            # Docker Compose production environment template
+├── .gitignore                              # Excludes .env, frontend/.env, appsettings.Development.json, build artifacts
+├── docker-compose.yml                      # Production orchestration (postgres, mediamtx, backend, frontend)
+├── README.md
+│
 ├── backend/
-│   ├── BuddyCommand.Api.csproj
-│   ├── Program.cs
-│   ├── appsettings.json
+│   ├── BuddyCommand.Api.csproj             # .NET 10 project & package references
+│   ├── Dockerfile                          # Multi-stage sdk:10.0 build -> non-root aspnet:10.0 runtime (:8080)
+│   ├── .dockerignore
+│   ├── Program.cs                          # DI, JWT/CORS setup, optional AutoMigrateOnStartup, /health
+│   ├── appsettings.json                    # Base defaults (Database:AutoMigrateOnStartup = false)
 │   ├── appsettings.Development.example.json
 │   ├── Properties/
-│   │   └── launchSettings.json             # Default profile `http` on http://localhost:5000
-│   ├── Options/                            # JwtOptions, OperationsOptions (stale threshold = 15m)
+│   │   └── launchSettings.json             # Local HTTP profile on http://localhost:5000
+│   ├── Options/
+│   │   ├── JwtOptions.cs
+│   │   ├── MediaGatewayOptions.cs          # Builds WHEP playback URLs ({BaseUrl}/{SourceIdentifier}/whep)
+│   │   ├── MediaMtxOptions.cs              # Control API config, fallback RTSP template & URL credential masking
+│   │   └── OperationsOptions.cs            # Stale source threshold (default 15 minutes)
 │   ├── Data/
-│   │   └── AppDbContext.cs                 # EF Core 13-table PostgreSQL mapping
-│   ├── Migrations/                         # InitialCreate, AddRefreshTokens, AddIncidentEvents
-│   ├── Models/                             # Domain entities & enums (RoleName, AssetType, etc.)
+│   │   └── AppDbContext.cs                 # 13-table EF Core PostgreSQL mapping
+│   ├── Migrations/                         # InitialCreate, AddRefreshTokens, AddIncidentEvents, AddAssetRtspUrl
+│   ├── Models/                             # Domain entities (Asset w/ RtspUrl, User, Shift, Incident, WallLayout, etc.)
 │   ├── DTOs/                               # Auth, Admin, Sites/Assets, Shifts, Incidents, Operations, Wall, Health, Audit
-│   ├── Services/                           # AuthService, ShiftsService, IncidentsService, OperationsService, WallService, etc.
-│   ├── Controllers/                        # 14 API controllers under /api/system/* and /api/v1/*
-│   ├── Exceptions/                         # Domain HTTP exception types
-│   └── Middleware/                         # GlobalExceptionMiddleware (standardized JSON errors)
+│   ├── Services/                           # Business services, MediaMtxControlClient, MediaMtxStartupSyncService
+│   ├── Controllers/                        # 14 API controllers under /api/v1/* and /api/system/*
+│   ├── Exceptions/
+│   └── Middleware/                         # GlobalExceptionMiddleware
 │
 ├── database/
-│   ├── README.md                           # Database setup notes & demo credentials
-│   └── seed.sql                            # Standalone idempotent Vizag pilot SQL seed
+│   ├── README.md                           # Local PostgreSQL setup & standalone seed notes
+│   └── seed.sql                            # Idempotent Vizag pilot dataset (ON CONFLICT DO NOTHING)
 │
-├── frontend/
-│   ├── index.html                          # Light HTML shell + Plus Jakarta Sans / Inter / JetBrains Mono fonts
-│   ├── package.json
-│   ├── vite.config.ts                      # Dev server strict port 5173 + vendor chunks
-│   ├── .env.example                        # Default VITE_API_BASE_URL=http://localhost:5000
-│   ├── public/
-│   │   └── media/buddy-idle.mp4            # Full-screen Buddy Command Control Centre brand idle video
-│   └── src/
-│       ├── index.css                       # Light corporate CSS variables, gold gradients & Leaflet overrides
-│       ├── App.tsx                         # React Router routes + RBAC ProtectedRoute guards
-│       ├── api/                            # Axios client, single-flight token refresh interceptor, typed API modules
-│       ├── context/                        # AuthContext, SystemStatusContext
-│       ├── layouts/MainLayout.tsx          # Collapsible corporate sidebar, top IST command bar & health pills
-│       ├── components/
-│       │   ├── auth/                       # ProtectedRoute, ChangePasswordModal
-│       │   ├── brand/                      # BrandLogos (SteelBuddy, VizagProfiles, Wordmark), BuddySilkWaveBackdrop
-│       │   ├── fleet/LiveFleetMap.tsx      # Interactive Leaflet daylight OpenStreetMap fleet map
-│       │   ├── incidents/                  # IncidentDetailModal (SLA, actions, immutable timeline)
-│       │   ├── motion/                     # PageTransition, StaggerContainer, AnimatedCounter, PulseIndicator
-│       │   ├── shifts/                     # MyShiftContent
-│       │   ├── ui/                         # GlassCard, MetricCard, StatusBadge, CommandButton, ModalDialog, etc.
-│       │   └── wall/BuddyIdleScreen.tsx    # Full-screen HTML5 video (/media/buddy-idle.mp4) idle screen + IST pill
-│       ├── pages/                          # Login, SystemStatus, SupervisorOverview, MyShift, ShiftsRoster,
-│       │                                   # Incidents, Cctv, Fleet, Dashboards, TouchscreenWall, IntegrationsHealth,
-│       │                                   # ReportsAudit, UsersRoles, SitesAssets
-│       ├── types/                          # Shared TypeScript interfaces matching API DTOs
-│       └── utils/dateTime.ts               # IST (Asia/Kolkata) formatting helpers
+├── deploy/
+│   ├── mediamtx.yml                        # MediaMTX v1.21.4 config (API :9997 internal, WebRTC :8889 / :8189 UDP)
+│   └── nginx.conf                          # SPA routing + /api/ and /webrtc/ reverse proxy
 │
-└── README.md
+└── frontend/
+    ├── Dockerfile                          # Multi-stage node:22-alpine build -> nginx:1.27-alpine (:80)
+    ├── .dockerignore                       # Excludes node_modules, dist, .env*
+    ├── .env.example                        # Local dev default: VITE_API_BASE_URL=http://localhost:5000
+    ├── index.html
+    ├── package.json
+    ├── vite.config.ts                      # Dev server on strict port 5173 + rollup manual chunks
+    ├── public/
+    │   ├── brand/                          # steel-buddy-logo.png, vizag-profiles-logo.png
+    │   └── media/buddy-idle.mp4            # Wall idle screen video
+    └── src/
+        ├── App.tsx                         # React Router routes & RBAC ProtectedRoute guards
+        ├── index.css                       # Porcelain/Navy/Gold palette & Leaflet overrides
+        ├── api/                            # Axios client + single-flight refresh + typed API modules
+        ├── context/                        # AuthContext, SystemStatusContext
+        ├── layouts/MainLayout.tsx          # Collapsible sidebar, IST command bar & live heartbeat indicators
+        ├── components/
+        │   ├── auth/                       # ProtectedRoute, ChangePasswordModal
+        │   ├── brand/                      # BrandLogos, BuddySilkWaveBackdrop
+        │   ├── cctv/                       # LiveCameraStream (WHEP WebRTC), CameraFullWallOverlay
+        │   ├── common/                     # AnimatedNumber
+        │   ├── fleet/LiveFleetMap.tsx      # Leaflet map w/ status-coded SVG truck markers
+        │   ├── incidents/                  # IncidentDetailModal
+        │   ├── motion/                     # PageTransition, StaggerContainer, AnimatedCounter, PulseIndicator
+        │   ├── shifts/                     # MyShiftContent
+        │   ├── ui/                         # GlassCard, MetricCard, StatusBadge, CommandButton, ModalDialog, etc.
+        │   └── wall/BuddyIdleScreen.tsx
+        ├── pages/                          # Login, SystemStatus, SupervisorOverview, MyShift, ShiftsRoster,
+        │                                   # Incidents, Cctv, Fleet, Dashboards, TouchscreenWall, IntegrationsHealth,
+        │                                   # ReportsAudit, UsersRoles, SitesAssets
+        ├── types/
+        └── utils/dateTime.ts               # IST (Asia/Kolkata) helpers
 ```
 
 ---
 
-## 3. Database Setup (PostgreSQL 18)
+## 4. Prerequisites
 
-> **Architecture Rule:** `Program.cs` does **not** run `seed.sql` automatically at startup. Starting the backend on a fresh migrated database shows `0` rows in `GET /api/system/status` until you seed it manually.
+### Production Server (Docker Deployment)
+- Linux host (e.g., Ubuntu LTS VPS) with **Docker Engine** and **Docker Compose v2** (`docker compose`)
+- Firewall allowing inbound **TCP `80`** (Web UI / API / proxied WHEP), **TCP `8889`** (optional direct WebRTC HTTP), and **UDP `8189`** (WebRTC ICE media)
+- Network reachability from the server to target RTSP cameras/NVRs (LAN, Site-to-Site VPN, or port-forwarded stream endpoints)
 
-### Prerequisites
-- **PostgreSQL 18** listening on `localhost:5432`
-- **`.NET 10` SDK** (`dotnet`) and EF CLI (`dotnet tool install --global dotnet-ef`)
-- **`psql` CLI** (e.g., `C:\Program Files\PostgreSQL\18\bin\psql.exe` on Windows)
-- **Node.js & npm** (for the Vite React frontend)
-
-### 1. Configure Backend Settings
-Copy the example configuration and set your PostgreSQL password and a 32+ character JWT secret:
-
-```powershell
-Copy-Item backend\appsettings.Development.example.json backend\appsettings.Development.json
-```
-
-Key sections in `backend\appsettings.Development.json` (excluded from Git):
-- `ConnectionStrings:DefaultConnection`: PostgreSQL connection string (`Host=localhost;Port=5432;Database=buddy_command;Username=postgres;Password=...`).
-- `Jwt:SecretKey`: Signing secret with at least **32 characters** (`Jwt:Issuer = BuddyCommand.Api`, `Jwt:Audience = BuddyCommand.Client`, `AccessTokenMinutes = 15`, `RefreshTokenDays = 7`).
-- `Cors:AllowedOrigins`: Array of allowed frontend origins (e.g., `["http://localhost:5173"]`).
-- `Operations:StaleSourceThresholdMinutes`: Default `15` minutes before offline/delayed telemetry is flagged stale.
-
-### 2. Create Database & Apply EF Core Migrations
-
-```powershell
-# Optional if database does not yet exist:
-& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -h localhost -p 5432 -U postgres -d postgres -c "CREATE DATABASE buddy_command;"
-
-cd backend
-dotnet ef database update
-```
-
-This creates all **13 application tables** (with UUID primary keys, `timestamptz` timestamps, and `jsonb` metadata columns) plus `__EFMigrationsHistory`:
-- **Identity & Access:** `sites`, `users`, `roles`, `user_roles`, `refresh_tokens`
-- **Operations & Monitoring:** `assets`, `shifts`, `shift_duties`, `vehicles_trips`
-- **Exceptions, Wall & Audit:** `incidents`, `incident_events`, `wall_layouts`, `audit_logs`
-
-### 3. Apply Standalone Pilot Seed (`database/seed.sql`)
-
-```powershell
-cd c:\Users\naray\CCC
-& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -h localhost -p 5432 -U postgres -d buddy_command -f database/seed.sql
-```
-
-`seed.sql` uses deterministic UUIDs and `ON CONFLICT DO NOTHING`, making it safe to re-run without creating duplicates. It populates 2 Visakhapatnam sites (`Vizag Corporate Office`, `Vizag Stockyard`), all 8 roles, 6 pilot accounts, 21 assets (1 Dahua DVR recorder + 16 CCTV channels `DAHUA-CH-01`–`DAHUA-CH-16` + 3 fleet vehicles + 1 BI report `RPT-VIZAG-DISPATCH-01`), 3 active vehicle trips (`AP39TK4412`, `AP39TK7821`, `AP39TK9054`), 1 active shift with 3 duties, 2 seeded incidents with initial timelines, 1 published Mixed wall layout, and 1 seed audit record.
+### Local Development
+- **`.NET 10` SDK** (`dotnet`) and EF Core CLI (`dotnet tool install --global dotnet-ef`)
+- **Node.js 22 LTS** & `npm`
+- **PostgreSQL** (`16`–`18`) listening on `localhost:5432` and `psql` CLI
+- *(Optional for live video locally)* **MediaMTX v1.21.4** running locally with `apiAddress: 127.0.0.1:9997` and WebRTC on `:8889`
 
 ---
 
-## 4. Running Locally & Over Same-Wi-Fi / LAN
+## 5. Environment Variables Reference (`.env.example`)
 
-### Option A: Localhost Development (Single Machine)
+Copy `.env.example` to `.env` for Docker Compose deployments. **Never commit `.env` or production secrets to Git.**
 
-1. **Start the `.NET 10` Backend API** (port `5000`, Swagger UI at `http://localhost:5000/swagger`):
+| Variable | Default / Placeholder | Required | Purpose |
+| :--- | :--- | :---: | :--- |
+| `POSTGRES_DB` | `buddy_command` | No | PostgreSQL database name created in container and used in `DefaultConnection` |
+| `POSTGRES_USER` | `postgres` | No | PostgreSQL username |
+| `POSTGRES_PASSWORD` | `CHANGE_ME_STRONG_POSTGRES_PASSWORD` | **Yes** | PostgreSQL password (Compose fails fast if unset) |
+| `JWT_SECRET` | `CHANGE_ME_AT_LEAST_32_BYTE_RANDOM_JWT_SIGNING_SECRET` | **Yes** | HMAC-SHA256 signing key (minimum **32 bytes**, e.g. `openssl rand -hex 32`) |
+| `JWT_ISSUER` | `BuddyCommand.Api` | No | Expected JWT `iss` claim |
+| `JWT_AUDIENCE` | `BuddyCommand.Client` | No | Expected JWT `aud` claim |
+| `JWT_ACCESS_TOKEN_MINUTES` | `15` | No | Access token lifetime in minutes |
+| `JWT_REFRESH_TOKEN_DAYS` | `7` | No | Rotating refresh token lifetime in days |
+| `VPS_PUBLIC_IP` | `YOUR_VPS_PUBLIC_IP` | **Yes** *(VPS)* | Passed to MediaMTX `MTX_WEBRTCADDITIONALHOSTS` for external WebRTC ICE candidates |
+| `ALLOWED_CORS_ORIGINS` | `http://YOUR_VPS_PUBLIC_IP` | No | Comma/semicolon-separated CORS origins allowed by backend (Compose falls back to `http://localhost`) |
+| `VITE_API_BASE_URL` | *(empty)* | No | Vite build arg baked into frontend bundle; leave empty behind Nginx for relative `/api` calls |
+| `MEDIA_GATEWAY_BASE_URL` | `/webrtc` | No | Base URL for `MediaGatewayOptions` WHEP links (`/webrtc` via Nginx proxy, or `http://YOUR_VPS_PUBLIC_IP:8889`) |
+| `MEDIAMTX_TIMEOUT_SECONDS` | `5` | No | HTTP timeout for backend MediaMTX Control API v3 requests |
+| `MEDIAMTX_ENABLED` | `true` | No | Enables real-time camera sync + startup sync to `http://mediamtx:9997` |
+| `MEDIAMTX_SOURCE_ON_DEMAND` | `true` | No | Sets `sourceOnDemand` when creating/patching MediaMTX paths |
+| `MEDIAMTX_RTSP_TRANSPORT` | `tcp` | No | Sets `rtspTransport` (`tcp` / `udp`) in MediaMTX path config |
+| `MEDIAMTX_FALLBACK_RTSP_TEMPLATE` | *(empty)* | No | Optional fallback RTSP template for channels missing DB `rtsp_url` (supports `{sourceIdentifier}`, `{channelNumber}`, `{channelNumberPadded}`) |
+| `STALE_SOURCE_THRESHOLD_MINUTES` | `15` | No | Age threshold before offline/delayed telemetry is marked stale |
+| `DATABASE_AUTO_MIGRATE_ON_STARTUP` | `true` | No | Applies pending EF Core migrations automatically on backend boot (`false` in `backend/appsettings.json` for local dev) |
+
+---
+
+## 6. Local Development Setup
+
+> **Architecture Rule:** `Program.cs` does **not** execute `database/seed.sql` automatically. A freshly migrated database returns `0` counts in `GET /api/system/status` until you seed it manually or add records through the Admin UI.
+
+1. **Configure local backend settings** (`backend/appsettings.Development.json` is gitignored):
+   ```powershell
+   Copy-Item backend\appsettings.Development.example.json backend\appsettings.Development.json
+   ```
+   Set `ConnectionStrings:DefaultConnection`, `Jwt:SecretKey` (32+ bytes), `Cors:AllowedOrigins` (`["http://localhost:5173"]`), `MediaGateway:BaseUrl` (`http://localhost:8889`), and `MediaMtx` (`ApiBaseUrl: "http://127.0.0.1:9997"`).
+
+2. **Create database and apply EF Core migrations:**
+   ```powershell
+   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -h localhost -p 5432 -U postgres -d postgres -c "CREATE DATABASE buddy_command;"
+   cd c:\Users\naray\CCC\backend
+   dotnet ef database update
+   ```
+
+3. *(Optional)* **Load standalone pilot seed data:**
+   ```powershell
+   cd c:\Users\naray\CCC
+   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -h localhost -p 5432 -U postgres -d buddy_command -f database/seed.sql
+   ```
+
+4. **Start Backend API (`http://localhost:5000`, Swagger at `/swagger`):**
    ```powershell
    cd c:\Users\naray\CCC\backend
    dotnet run --launch-profile http
    ```
 
-2. **Start the Vite Frontend** (strict port `5173`):
+5. **Start Vite Frontend (`http://localhost:5173`):**
    ```powershell
    cd c:\Users\naray\CCC\frontend
-   Copy-Item .env.example .env   # Already defaults to VITE_API_BASE_URL=http://localhost:5000
+   Copy-Item .env.example .env
    npm install
    npm run dev
    ```
-   Open **http://localhost:5173** in your browser.
 
----
-
-### Option B: Same-Wi-Fi / LAN Demo (Phones, Tablets & Control Room Wall Displays)
-
-> **Important:** By default, `frontend/vite.config.ts` does not configure a `server.proxy` block; Axios in `frontend/src/api/client.ts` calls `VITE_API_BASE_URL` directly in the browser, and `Program.cs` enforces explicit origins from `Cors:AllowedOrigins`. Both must reference your machine's LAN IPv4 address (for example `192.168.1.50`) unless you add a Vite proxy.
-
-1. Find your PC's Wi-Fi/LAN IPv4 address (`ipconfig`), e.g. `192.168.1.50`.
-2. **Allow both origins in `backend/appsettings.Development.json`:**
-   ```json
-   "Cors": {
-     "AllowedOrigins": [
-       "http://localhost:5173",
-       "http://192.168.1.50:5173"
-     ]
-   }
-   ```
-3. **Update `frontend/.env`** so LAN devices call your host API instead of their own `localhost`:
-   ```env
-   VITE_API_BASE_URL=http://192.168.1.50:5000
-   ```
-4. **Open TCP ports `5000` and `5173` in Windows Firewall** (run PowerShell as Administrator):
+6. *(Optional)* **Verify builds locally:**
    ```powershell
-   New-NetFirewallRule -DisplayName "Buddy Command API (5000)" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow -Profile Private
-   New-NetFirewallRule -DisplayName "Buddy Command UI (5173)" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private
+   dotnet build c:\Users\naray\CCC\backend -c Release
+   npm --prefix c:\Users\naray\CCC\frontend run build
    ```
-5. **Launch Backend & Frontend bound to `0.0.0.0`:**
-   ```powershell
-   # Terminal 1 — Backend bound to all interfaces on port 5000
-   cd c:\Users\naray\CCC\backend
-   dotnet run --launch-profile http --urls "http://0.0.0.0:5000"
 
-   # Terminal 2 — Frontend bound to all interfaces on port 5173
-   cd c:\Users\naray\CCC\frontend
-   npx vite --host 0.0.0.0 --port 5173
+*(Same-Wi-Fi LAN testing note: update `Cors:AllowedOrigins` in `backend/appsettings.Development.json` and `VITE_API_BASE_URL` in `frontend/.env` with your PC's LAN IPv4, open Windows Firewall TCP `5000` & `5173`, and launch backend with `--urls "http://0.0.0.0:5000"` and frontend with `npx vite --host 0.0.0.0 --port 5173`.)*
+
+---
+
+## 7. Production Deployment (Docker Compose)
+
+1. **Clone repository and create `.env`:**
+   ```bash
+   git clone <YOUR_REPOSITORY_URL> CCC
+   cd CCC
+   cp .env.example .env
    ```
-   Browse from any device on the same Wi-Fi at **`http://192.168.1.50:5173`**.
+   Edit `.env` and set strong values for `POSTGRES_PASSWORD`, `JWT_SECRET` (`openssl rand -hex 32`), `VPS_PUBLIC_IP`, and `ALLOWED_CORS_ORIGINS` (e.g., `http://YOUR_VPS_PUBLIC_IP`).
 
-*(Optional Alternative: If you prefer single-port LAN serving without CORS changes, add a `server.proxy: { '/api': 'http://127.0.0.1:5000' }` rule inside `frontend/vite.config.ts` and set `VITE_API_BASE_URL=` empty.)*
-
----
-
-## 5. Roles, Permissions & Seeded Accounts
-
-All 8 RBAC roles exist in the `roles` table and are enforced both in ASP.NET Core `[Authorize(Roles = ...)]` attributes and React `<ProtectedRoute>` guards.
-
-**Local Dev Pilot Password (for all seeded accounts below):** `BuddyPilot@2026!` *(stored using PBKDF2 ASP.NET Core Identity `PasswordHasher<User>`, never plaintext)*.
-
-| Role Name | Seeded User Email | Post-Login Landing | Accessible UI Routes & Key Responsibilities |
-| :--- | :--- | :--- | :--- |
-| **`PlatformAdmin`** | `admin.vizag@steelbuddy.local` | `/` | Full platform access (`/`, `/supervisor`, `/my-shift`, `/shifts`, `/incidents`, `/cctv`, `/fleet`, `/dashboards`, `/wall`, `/health`, `/audit`, `/admin/users`, `/admin/sites-assets`). Separation of duties enforced on effective access preview (no automatic CCTV footage export flag). |
-| **`ShiftSupervisor`** | `supervisor.vizag@steelbuddy.local` | `/supervisor` | Supervisor Control Panel (`/supervisor`), Shifts & Roster (`/shifts` incl. transfer cover & copy roster), Alerts & Incidents (`/incidents` incl. **Critical** closure approval), operational consoles (`/cctv`, `/fleet`, `/dashboards`), Wall + Layout Manager (`/wall`), Integrations Health (`/health`), Reports & Audit (`/audit`). |
-| **`CctvEngineer`** | `meera.nair@steelbuddy.local` | `/my-shift` | Scoped `My Shift` (`/my-shift`), Alerts & Incidents (`/incidents` — cannot close `Critical` cases without Supervisor), CCTV Management (`/cctv` — stream session requests & health checks). |
-| **`FleetEngineer`** | `kavya.reddy@steelbuddy.local` | `/my-shift` | Scoped `My Shift` (`/my-shift`), Alerts & Incidents (`/incidents`), Fleet GPS Monitoring (`/fleet` — register/edit trips & submit GPS fixes). |
-| **`DashboardEngineer`** | `arjun.verma@steelbuddy.local` | `/my-shift` | Scoped `My Shift` (`/my-shift`), Alerts & Incidents (`/incidents`), Application Dashboards (`/dashboards` — verify refreshes & flag stale sources). |
-| **`IntegrationSupport`** | *(No account pre-seeded; assign via Admin)* | `/my-shift` | Scoped `My Shift` (`/my-shift`), Alerts & Incidents (`/incidents`), CCTV/Fleet/Dashboards operational inspection + GPS fixes & health checks, Integrations & Source Health (`/health` — test/retry sync). |
-| **`Auditor`** | *(No account pre-seeded; assign via Admin)* | `/audit` | Read-only governance view across Incidents (`/incidents`), CCTV (`/cctv`), Fleet (`/fleet`), Dashboards (`/dashboards`), and Reports & Audit Trail (`/audit`). Zero mutating permissions. |
-| **`WallDisplay`** | `wall.vizag@steelbuddy.local` | `/wall` | Strictly locked to System Diagnostics (`/`, `/status`) and Shared Touchscreen Wall (`/wall`). Sanitized read-only wall telemetry; cannot edit layouts, acknowledge incidents, or view internal operator case notes. |
-
-> **System Status Page (`/`, `/status`):** Publicly probes `GET /api/system/status` without authentication to display real-time API/PostgreSQL health and live row counts (or `503 Database Unreachable` diagnostics).
-
----
-
-## 6. Core Workflows & API Surface
-
-### Authentication & Governance (`/api/v1/auth/*`, `/api/v1/admin/*`, `/api/v1/sites`, `/api/v1/assets`)
-- **JWT + Rotating Refresh Tokens:** `POST /api/v1/auth/login`, `/refresh`, `/logout`, `/change-password`, and `GET /me`. Refresh tokens are stored as SHA hashes (`token_hash`) grouped by `family_id`; reuse of a revoked refresh token invalidates the entire token family immediately (`auth.refresh_reuse_detected`).
-- **Admin RBAC:** Effective-dated grants (`effective_from`, `effective_to`, `site_id`, `asset_scope`), live `effective-access` preview, manual session revocation, and soft deactivation of users/sites.
-
-### Shifts, Roster & `My Shift` (`/api/v1/me/shift`, `/api/v1/shifts/*`, `/api/v1/duties/*`)
-- **Strict Server-Side Scoping:** `GET /api/v1/me/shift` returns only the signed-in engineer's active shift duties, matching site assets, fleet trips, and open assigned exceptions.
-- **Cover Transfer & Conflict Detection:** `POST /api/v1/duties/{dutyId}/transfer` transfers ownership to a backup/cover engineer, immediately revokes outgoing `My Shift` scope, and reassigns open incidents. Overlapping primary duties are flagged automatically.
-- **Handover Acceptance & Copy Roster:** Engineers accept duty handovers via `POST /api/v1/duties/{dutyId}/handover/accept`; Supervisors can clone shifts cleanly (`POST /api/v1/shifts/{id}/copy`) and preview any engineer's `My Shift` view (`GET /api/v1/shifts/{id}/preview/{userId}`).
-
-### Alerts, Incidents & Supervisor Overview (`/api/v1/incidents/*`, `/api/v1/supervisor/overview`)
-- **Default Ack SLA Windows:** Computed server-side unless overridden: **Critical** (`15 min`), **High** (`30 min`), **Medium** (`60 min`), **Low** (`240 min`).
-- **Append-Only Case Timeline:** Every event (`Created`, `Acknowledged`, `NoteAdded`, `Reassigned`, `Escalated`, `Resolved`, `ClosureReviewed`, `Closed`) is appended to `incident_events` with optional evidence references and `nextAction` tracking.
-- **Critical Closure Safeguard:** Resolved `Critical` incidents can only be closed after explicit `ShiftSupervisor` or `PlatformAdmin` review (`CloseIncidentAsync`).
-
-### CCTV Management & Fleet GPS (`/api/v1/cctv/*`, `/api/v1/fleet/*`, `/api/v1/dashboards/*`)
-- **CCTV Mosaic & Audited Stream Tokens:** Configurable `1 / 4 / 9 / 16` channel grid with recorder health strip, staleness detection (`> 15m` default), `POST /api/v1/cctv/channels/{id}/stream-session` (logs `cctv.stream_session_requested` and issues a 15-minute `AwaitingMediaGateway` token), and `POST /health-check`.
-- **Daylight Fleet Map & Late-GPS Protection:** Interactive Leaflet OpenStreetMap visualization (`LiveFleetMap.tsx`) synchronized with trip cards (`Loaded`, `Empty`, `Unknown`, `Stale Tracker`). `POST /api/v1/fleet/trips/{id}/gps-fix` rejects out-of-order timestamps (`observedAt < lastGpsAt`), returning `ignoredAsLateFix: true` and recording `fleet.gps_fix_ignored_late` in `audit_logs` so live truck markers never jump backwards.
-- **Application Dashboards Catalogue:** Tracks BI report freshness (`dataAgeMinutes`) and provides one-click incident creation from stale sources.
-
-### Shared Touchscreen Wall, Idle Screen, Health & Audit (`/api/v1/wall/*`, `/api/v1/health/*`, `/api/v1/reports/operations`, `/api/v1/audit-logs`)
-- **Touchscreen Wall (`/wall`):** Displays `Mixed`, `CCTV`, `Fleet`, or `Dispatch` presets with **10-second background polling**, tap-to-enlarge sanitized zoom modals, kiosk fullscreen mode, versioned layouts, atomic **publish**, and **rollback to previous version**.
-- **Brand Video Idle Screen & Critical Interrupt:** Enters `BuddyIdleScreen` after inactivity (`publishedLayout.idleTimeoutSeconds`, default `60s` in `seed.sql`, configurable `5–3600s`), playing `/media/buddy-idle.mp4` full-screen on a matching `#FFFFFF` canvas with a compact translucent bottom IST clock & resume prompt pill (plus a graceful fallback if the video fails to load); immediately suppressed and woken whenever an unacknowledged `Critical` incident exists.
-- **Integrations Health & Reports/Audit:** `GET /api/v1/health/sources` + `POST /api/v1/health/sources/{id}/retry` test/verify connector heartbeats; `GET /api/v1/reports/operations` computes coverage %, handover acceptance %, mean ACK/resolution SLA mins, and uptime %; `GET /api/v1/audit-logs` provides filterable pagination with JSON diff inspection.
-
----
-
-## 7. Future Hardware & External API Integration Guide
-
-The codebase intentionally avoids fake video streams or simulated truck movement. When onboarding real site hardware in production, wire physical cameras and GPS feeds cleanly into the existing boundaries:
-
-### A. Connecting Live CCTV Streams (Brand-Independent: Dahua, Hikvision, CP Plus, ONVIF/RTSP)
-
-Most browser engines cannot play raw `rtsp://` streams directly, so use a lightweight local media relay such as **MediaMTX** (`mediamtx`) or **go2rtc** on the control-room LAN to bridge camera RTSP sub-streams into **WebRTC (WHEP)** or **Low-Latency HLS**.
-
-1. **Map Camera Sub-Streams in MediaMTX / go2rtc by `sourceIdentifier`:**
-   Use each asset's `source_identifier` (e.g., `DAHUA-CH-01`, `HIK-GATE-01`) as the stream path name in your relay config, pulling the **H.264 sub-stream** (`subtype=1` on Dahua/CP Plus, `/Streaming/Channels/102` on Hikvision) to keep 16-tile mosaics responsive:
-   ```yaml
-   # Example mediamtx.yml excerpt
-   paths:
-     DAHUA-CH-01:
-       source: rtsp://<CAMERA_USER>:<CAMERA_PASS>@<DVR_OR_CAMERA_IP>:554/cam/realmonitor?channel=1&subtype=1
-     HIKVISION-CH-01:
-       source: rtsp://<CAMERA_USER>:<CAMERA_PASS>@<NVR_IP>:554/Streaming/Channels/102
+2. **Open required firewall ports on the VPS** (e.g. UFW / host firewall):
+   ```bash
+   sudo ufw allow 80/tcp
+   sudo ufw allow 8889/tcp
+   sudo ufw allow 8189/udp
    ```
-   *(Store camera credentials in relay environment/config outside Git—never expose raw RTSP URLs with credentials to the React client.)*
+   *(Do **not** open `5432` or `9997` publicly—they remain isolated on `ccc_internal`.)*
 
-2. **Return Relay Playback URLs from `OperationsService.RequestCctvStreamSessionAsync`:**
-   - Configure a `MediaGateway:BaseUrl` option in `backend/Options/` (e.g., `http://<LAN_IP>:8889` for MediaMTX WebRTC/WHEP or `:8888` for HLS).
-   - Extend `CctvStreamSessionDto` (and optionally a sanitized playback URL on `WallCctvTileDto` if `WallDisplay` is authorized for internal WebRTC playback) to return the proxied WebRTC/HLS endpoint alongside `GatewayStatus = "Ready"`.
+3. **Build and start the stack:**
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   ```
+   When `Database__AutoMigrateOnStartup=true`, `backend` waits for `postgres` health and applies all EF Core migrations automatically before serving traffic on `:8080`.
 
-3. **Bind the `<video>` Player in Frontend Viewports:**
-   - Inside `frontend/src/pages/operations/CctvPage.tsx` (mosaic tiles & Focus Modal) and `frontend/src/pages/wall/TouchscreenWallPage.tsx` (Zoom Modal), keep the `bg-[#0D243C]` inner viewport frame and render an HTML5 `<video autoPlay muted playsInline />` connected via WebRTC (`RTCPeerConnection` against WHEP) or `hls.js` when `streamSession` indicates an active gateway stream.
+4. *(Optional)* **Apply initial pilot seed dataset (`database/seed.sql`):**
+   ```bash
+   set -a && source .env && set +a
+   docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < database/seed.sql
+   ```
+   > **Security Warning:** `database/seed.sql` creates local pilot accounts sharing the default dev password `BuddyPilot@2026!` (see [`database/README.md`](database/README.md)). **Rotate all seeded passwords or deactivate demo accounts immediately before exposing a production VPS.**
 
----
-
-### B. Connecting Live Fleet GPS Providers (Webhook or Polling Adapter)
-
-Vehicle tracking telemetry already routes through `IOperationsService.RecordGpsFixAsync` in `backend/Services/OperationsService.cs`, which validates coordinates, enforces `TRIP-04` late-fix timestamp protection (`observedAt < lastGpsAt`), updates linked `assets` heartbeats, and records audit logs.
-
-1. **Webhook Push Pattern (Vendor -> Buddy API):**
-   - Add a dedicated ingest controller (e.g., `backend/Controllers/GpsWebhookController.cs` under `/api/v1/integrations/gps/webhook`) secured via a shared HMAC signature or bearer header validated against an environment variable (e.g. `Integrations__GpsWebhookSecret` — never hardcoded).
-   - Map the vendor's device identifier (`imei` / `deviceId`) -> `VehiclesTrips.TrackerId` (`t.TrackerId`) to resolve active `tripId`.
-   - Call `RecordGpsFixAsync(trip.Id, new RecordGpsFixRequest(lat, lng, observedAt, loadStatus, dwellMinutes), systemIntegrationUserId)` so late fixes and audit entries are handled uniformly.
-
-2. **Polling Adapter Pattern (Buddy `BackgroundService` -> Vendor REST API):**
-   - When the GPS provider does not push webhooks, register an ASP.NET Core `BackgroundService` inside `backend/Services/` using `IHttpClientFactory` and `IServiceScopeFactory`.
-   - Read `GpsProvider:BaseUrl`, `GpsProvider:ApiKey`, and `GpsProvider:PollIntervalSeconds` from environment variables / User Secrets.
-   - On each tick, fetch latest vehicle telemetry from the vendor API, match `TrackerId` against active rows in `vehicles_trips`, and invoke `RecordGpsFixAsync(...)` (plus update `Asset.LastHeartbeat` / status if vendor devices report offline).
+5. **Operational Note — HTTPS / Domain Setup:** `deploy/nginx.conf` listens on HTTP port `80` by default. For production TLS over a custom domain, place an SSL-terminating reverse proxy (Caddy, Hostinger/Cloudflare proxy, or host Nginx + Certbot) in front of the stack and update `ALLOWED_CORS_ORIGINS` (and `MEDIA_GATEWAY_BASE_URL` if direct WebRTC URLs are used) to `https://`.
 
 ---
 
-## 8. Build & Verification Commands
+## 8. API, Database & MediaMTX Integration Overview
 
-### Backend (`.NET 10`)
+### Roles & Permissions (`App.tsx` & Controllers)
+All 8 roles are seeded in `roles` and enforced server-side (`[Authorize(Roles = ...)]`) and in [`frontend/src/App.tsx`](frontend/src/App.tsx):
+- `PlatformAdmin` (landing `/`), `ShiftSupervisor` (`/supervisor`), `CctvEngineer` (`/my-shift`), `FleetEngineer` (`/my-shift`), `DashboardEngineer` (`/my-shift`), `IntegrationSupport` (`/my-shift`), `Auditor` (`/audit`), and `WallDisplay` (`/wall`).
+- Seeded demo accounts in `database/seed.sql`: `admin.vizag@steelbuddy.local`, `supervisor.vizag@steelbuddy.local`, `meera.nair@steelbuddy.local`, `kavya.reddy@steelbuddy.local`, `arjun.verma@steelbuddy.local`, and `wall.vizag@steelbuddy.local`. (`IntegrationSupport` and `Auditor` roles have no pre-seeded user rows and can be granted via `/admin/users`.)
 
-```powershell
-cd c:\Users\naray\CCC\backend
-dotnet build
+### Endpoint Groups (`/health`, `/api/system/*`, `/api/v1/*`)
+- **System & Health:** `GET /health` (lightweight Docker health probe), `GET /api/system/status` (public DB connectivity + live table counts).
+- **Auth (`/api/v1/auth`):** `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`, `POST /change-password` (PBKDF2 `PasswordHasher<User>` + SHA-hashed refresh token families).
+- **Admin (`/api/v1/admin`, `/api/v1/sites`, `/api/v1/assets`):** User CRUD (preserving existing `password_hash` when `newPassword` is empty/null/whitespace), role grants/revocations, `effective-access` preview, session revocation, site CRUD, and asset CRUD including `DELETE /api/v1/assets/{id}`.
+- **Shifts & Duties (`/api/v1/me/shift`, `/api/v1/shifts/*`, `/api/v1/duties/*`):** Active shift scoping, shift copy, cover transfer, handover acceptance, engineer preview.
+- **Incidents & Supervisor (`/api/v1/incidents/*`, `/api/v1/supervisor/overview`):** Filterable incidents, ACK/notes/reassign/escalate/resolve/close workflow, immutable `incident_events`.
+- **Operations (`/api/v1/cctv/*`, `/api/v1/fleet/*`, `/api/v1/dashboards/*`):** CCTV channels/stream sessions/health checks, fleet trips + late-GPS guard (`gps-fix`), BI dashboard checks.
+- **Wall, Health & Audit (`/api/v1/wall/*`, `/api/v1/health/*`, `/api/v1/reports/operations`, `/api/v1/audit-logs`):** Wall state/layout versioning/publish/rollback, source health retries, operations metrics, audit logs.
+
+### Dynamic MediaMTX & RTSP Camera Sync
+- Camera assets (`AssetType = CCTV_Channel`) use `SourceIdentifier` (e.g., `DAHUA-CH-01`) as the MediaMTX path name and store an optional `RtspUrl` (`rtsp_url` column added in migration `20261202071111_AddAssetRtspUrl`).
+- [`MediaMtxControlClient.cs`](backend/Services/MediaMtxControlClient.cs) uses an `IHttpClientFactory` typed client targeting `MediaMtx:ApiBaseUrl` (`http://mediamtx:9997` in Docker) and synchronizes paths via MediaMTX Control API v3 (`PATCH /v3/config/paths/patch/{name}` with `POST /v3/config/paths/add/{name}` fallback, and `DELETE /v3/config/paths/delete/{name}`).
+- [`SitesAssetsService.cs`](backend/Services/SitesAssetsService.cs) syncs cameras in real time on Create, Update (including `SourceIdentifier` renames and `Offline`/`Maintenance` removals), and Delete. [`MediaMtxStartupSyncService.cs`](backend/Services/MediaMtxStartupSyncService.cs) syncs all `CCTV_Channel` records on backend startup without blocking HTTP startup if MediaMTX is temporarily unreachable.
+- **RTSP Network Requirement:** The host running `mediamtx` must have IP reachability to your camera/DVR/NVR RTSP ports (for example TCP `554`). Use sub-streams (`subtype=1` on Dahua, `/Streaming/Channels/102` on Hikvision) to keep 9- and 16-tile mosaics responsive.
+- **Live Fleet GPS Providers:** External telematics webhooks or polling services can feed coordinates into `IOperationsService.RecordGpsFixAsync` (`POST /api/v1/fleet/trips/{id}/gps-fix`) keyed by `TrackerId`.
+
+---
+
+## 9. Day-2 Operations & Troubleshooting
+
+```bash
+# View container status and follow logs
+docker compose ps
+docker compose logs -f --tail=100 backend mediamtx frontend postgres
+
+# Deploy code updates without touching PostgreSQL data
+git pull
+docker compose up -d --build
+
+# Rebuild/restart a single service (e.g. backend or frontend)
+docker compose up -d --build --no-deps backend
+
+# Validate compose config against .env
+docker compose config --quiet
+
+# Open psql inside the running postgres container
+set -a && source .env && set +a
+docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+
+# Backup PostgreSQL database to a timestamped SQL dump
+docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" > "backup_$(date +%Y%m%d_%H%M%S).sql"
+
+# Restore PostgreSQL dump
+docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < backup_YYYYMMDD_HHMMSS.sql
 ```
 
-Verify EF Core migrations are synced:
-```powershell
-cd c:\Users\naray\CCC\backend
-dotnet ef migrations list
-```
+> **Destructive Command Warning:** Never run `docker compose down -v` in production—the `-v` flag permanently deletes the `pgdata` volume and all PostgreSQL data. Use `docker compose down` (without `-v`) to stop containers while preserving database storage.
 
-### Frontend (`TypeScript` + `Vite`)
-
-```powershell
-cd c:\Users\naray\CCC\frontend
-npm run build   # Runs `tsc -b && vite build` -> emits production bundle to frontend/dist/
-```
+### Common Checks
+- **WebRTC tiles stay on "Connecting…":** Confirm `VPS_PUBLIC_IP` in `.env` matches the server's public IPv4 (check `docker compose logs mediamtx` for `webrtcAdditionalHosts`), UDP `8189` is open in the host/VPS firewall, and the camera `rtsp_url` is reachable from the `mediamtx` container.
+- **CORS errors in browser:** Ensure `ALLOWED_CORS_ORIGINS` in `.env` includes the exact scheme + host + port shown in the browser address bar (no mismatch between `http://` and `https://`).
+- **MediaMTX sync skipped on startup:** Confirm `MEDIAMTX_ENABLED=true`, `Asset.Status` is `Online` or `Degraded`, and either `RtspUrl` is saved on the camera asset or `MEDIAMTX_FALLBACK_RTSP_TEMPLATE` is configured.
