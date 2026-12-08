@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider } from './context/AuthContext';
 import { SystemStatusProvider } from './context/SystemStatusContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
+import { RootRedirect } from './components/auth/RootRedirect';
 import { MainLayout } from './layouts/MainLayout';
 import { LoginPage } from './pages/LoginPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
@@ -45,6 +46,10 @@ const auditReadRoles = ['PlatformAdmin', 'ShiftSupervisor', 'Auditor'];
 function AnimatedRoutes() {
   const location = useLocation();
 
+  if (location.pathname === '/') {
+    return <RootRedirect />;
+  }
+
   if (location.pathname === '/login') {
     return (
       <AnimatePresence mode="wait">
@@ -59,7 +64,7 @@ function AnimatedRoutes() {
     <MainLayout>
       <AnimatePresence mode="wait">
         <Routes location={location} key={location.pathname}>
-          <Route path="/" element={<SystemStatusPage />} />
+          <Route path="/" element={<RootRedirect />} />
           <Route path="/status" element={<SystemStatusPage />} />
           <Route
             path="/supervisor"

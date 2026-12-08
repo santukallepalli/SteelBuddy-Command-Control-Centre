@@ -24,6 +24,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSystemStatus } from '../context/SystemStatusContext';
+import { SYSTEM_DIAGNOSTICS_PATH } from '../utils/authRouting';
 import { ChangePasswordModal } from '../components/auth/ChangePasswordModal';
 import {
   BuddyCommandWordmark,
@@ -91,8 +92,7 @@ const healthReadRoles = ['PlatformAdmin', 'ShiftSupervisor', 'IntegrationSupport
 const auditReadRoles = ['PlatformAdmin', 'ShiftSupervisor', 'Auditor'];
 
 const routeTitles: Record<string, string> = {
-  '/': 'System Diagnostics',
-  '/status': 'System Diagnostics',
+  [SYSTEM_DIAGNOSTICS_PATH]: 'System Diagnostics',
   '/supervisor': 'Supervisor Control Panel',
   '/my-shift': 'My Shift Workspace',
   '/shifts': 'Operations • Shifts & Roster',
@@ -193,7 +193,7 @@ export function MainLayout({ children }: { children: ReactNode }) {
     {
       id: 'system-status',
       label: 'System Status',
-      path: '/',
+      path: SYSTEM_DIAGNOSTICS_PATH,
       icon: Activity,
       enabled: true,
     },
@@ -377,10 +377,7 @@ export function MainLayout({ children }: { children: ReactNode }) {
 
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
-    const isActive =
-      item.enabled &&
-      (item.path === location.pathname ||
-        (item.path === '/' && location.pathname === '/status'));
+    const isActive = item.enabled && item.path === location.pathname;
 
     const innerContent = (
       <>

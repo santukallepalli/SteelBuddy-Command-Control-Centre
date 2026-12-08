@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { SYSTEM_DIAGNOSTICS_PATH } from '../../utils/authRouting';
 import { PageTransition } from '../motion/PageTransition';
 import { GlassCard } from '../ui/GlassCard';
 import { CommandButton } from '../ui/CommandButton';
+import { SessionVerificationView } from './SessionVerificationView';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -16,16 +18,7 @@ export function ProtectedRoute({ children, requiredRoles }: ProtectedRouteProps)
   const location = useLocation();
 
   if (initializing) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <GlassCard className="px-6 py-5 text-center">
-          <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-[#005B9F] border-t-transparent" />
-          <p className="mt-3 text-xs font-medium uppercase tracking-widest text-[#334E68]">
-            Verifying Operator Session
-          </p>
-        </GlassCard>
-      </div>
-    );
+    return <SessionVerificationView />;
   }
 
   if (!isAuthenticated) {
@@ -55,7 +48,7 @@ export function ProtectedRoute({ children, requiredRoles }: ProtectedRouteProps)
                 . Contact a Platform Administrator if operational clearance is required.
               </p>
               <div className="mt-5">
-                <Link to="/">
+                <Link to={SYSTEM_DIAGNOSTICS_PATH}>
                   <CommandButton variant="secondary" size="sm" icon={ArrowLeft}>
                     Return to System Diagnostics
                   </CommandButton>

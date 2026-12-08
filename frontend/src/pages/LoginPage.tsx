@@ -4,13 +4,14 @@ import { AlertOctagon, ArrowRight, Eye, EyeOff, Lock, Mail, Activity } from 'luc
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import type { AuthenticatedUser } from '../types/auth';
+import { resolvePostLoginPath, SYSTEM_DIAGNOSTICS_PATH } from '../utils/authRouting';
 import {
   BuddyCommandWordmark,
   SteelBuddyLogo,
   VizagProfilesEmblem,
 } from '../components/brand/BrandLogos';
 import { BuddySilkWaveBackdrop } from '../components/brand/BuddySilkWaveBackdrop';
+import { SessionVerificationView } from '../components/auth/SessionVerificationView';
 import { PageTransition } from '../components/motion/PageTransition';
 import { CommandButton } from '../components/ui/CommandButton';
 import { GlassCard } from '../components/ui/GlassCard';
@@ -19,40 +20,8 @@ interface LocationState {
   from?: { pathname: string };
 }
 
-const engineerLandingRoles = [
-  'CctvEngineer',
-  'FleetEngineer',
-  'DashboardEngineer',
-  'IntegrationSupport',
-];
-
-function resolvePostLoginPath(user: AuthenticatedUser | null, explicitFrom?: string): string {
-  if (explicitFrom) {
-    return explicitFrom;
-  }
-  if (!user) {
-    return '/';
-  }
-  if (user.roles.includes('WallDisplay')) {
-    return '/wall';
-  }
-  if (user.roles.includes('PlatformAdmin')) {
-    return '/';
-  }
-  if (user.roles.includes('ShiftSupervisor')) {
-    return '/supervisor';
-  }
-  if (user.roles.some((r) => engineerLandingRoles.includes(r))) {
-    return '/my-shift';
-  }
-  if (user.roles.includes('Auditor')) {
-    return '/audit';
-  }
-  return '/';
-}
-
 export function LoginPage() {
-  const { isAuthenticated, user, login } = useAuth();
+  const { isAuthenticated, initializing, user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -64,6 +33,10 @@ export function LoginPage() {
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
 
   const explicitFrom = (location.state as LocationState | null)?.from?.pathname;
+
+  if (initializing) {
+    return <SessionVerificationView fullScreen />;
+  }
 
   if (isAuthenticated) {
     return <Navigate to={resolvePostLoginPath(user, explicitFrom)} replace />;
@@ -204,7 +177,7 @@ export function LoginPage() {
 
           <div className="text-center">
             <Link
-              to="/"
+              to={SYSTEM_DIAGNOSTICS_PATH}
               className="inline-flex items-center gap-1.5 rounded-full border border-[#D8E4F0] bg-white/85 px-3.5 py-1.5 text-xs font-medium text-[#334E68] shadow-xs transition hover:border-[#005B9F]/40 hover:text-[#005B9F]"
             >
               <Activity className="h-3.5 w-3.5 text-[#005B9F]" />
