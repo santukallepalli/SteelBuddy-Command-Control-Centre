@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import axios from 'axios';
-import { AlertOctagon, ArrowRight, Eye, EyeOff, Lock, Mail, Activity } from 'lucide-react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AlertOctagon, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { extractApiErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { resolvePostLoginPath, SYSTEM_DIAGNOSTICS_PATH } from '../utils/authRouting';
+import { resolvePostLoginPath } from '../utils/authRouting';
 import {
   BuddyCommandWordmark,
   SteelBuddyLogo,
@@ -85,9 +85,6 @@ export function LoginPage() {
         <PageTransition className="w-full max-w-md space-y-6">
           <div className="text-center">
             <BuddyCommandWordmark variant="hero" />
-            <p className="mt-2.5 text-xs font-medium tracking-wide text-[#627D98]">
-              Named Operator Sign-In &bull; Vizag Profiles Group
-            </p>
           </div>
 
           <GlassCard
@@ -174,21 +171,7 @@ export function LoginPage() {
               </div>
             </form>
           </GlassCard>
-
-          <div className="text-center">
-            <Link
-              to={SYSTEM_DIAGNOSTICS_PATH}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#D8E4F0] bg-white/85 px-3.5 py-1.5 text-xs font-medium text-[#334E68] shadow-xs transition hover:border-[#005B9F]/40 hover:text-[#005B9F]"
-            >
-              <Activity className="h-3.5 w-3.5 text-[#005B9F]" />
-              View Live System Diagnostics
-            </Link>
-          </div>
         </PageTransition>
-      </div>
-
-      <div className="relative z-10 text-center text-[11px] font-medium text-[#627D98]">
-        Buddy Command Control Centre &bull; Vizag Profiles Group
       </div>
     </div>
   );
