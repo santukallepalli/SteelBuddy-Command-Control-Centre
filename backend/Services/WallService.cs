@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using BuddyCommand.Api.Data;
+using BuddyCommand.Api.DTOs.Operations;
 using BuddyCommand.Api.DTOs.Wall;
 using BuddyCommand.Api.Exceptions;
 using BuddyCommand.Api.Models;
@@ -22,10 +25,13 @@ public class WallService(
     AppDbContext dbContext,
     IAuditService auditService,
     IOptions<OperationsOptions> operationsOptionsAccessor,
-    IOptions<MediaGatewayOptions> mediaGatewayOptionsAccessor) : IWallService
+    IOptions<MediaGatewayOptions> mediaGatewayOptionsAccessor,
+    IOptions<Way4TrackOptions> way4TrackOptionsAccessor,
+    IWay4TrackLiveStore way4TrackLiveStore) : IWallService
 {
     private readonly OperationsOptions _operationsOptions = operationsOptionsAccessor.Value;
     private readonly MediaGatewayOptions _mediaGatewayOptions = mediaGatewayOptionsAccessor.Value;
+    private readonly Way4TrackOptions _way4TrackOptions = way4TrackOptionsAccessor.Value;
 
     public async Task<WallStateDto> GetWallStateAsync(
         Guid userId,
@@ -49,6 +55,17 @@ public class WallService(
             sitesQuery = sitesQuery.Where(s => permittedSiteIds.Contains(s.Id));
         }
 
+        var pollIntervalSeconds = _way4TrackOptions.GetEffectivePollIntervalSeconds();
+        var liveSnapshot = way4TrackLiveStore.GetSnapshot(
+            now,
+            threshold,
+            pollIntervalSeconds,
+            hasGlobal,
+            permittedSiteIds);
+        var effectiveFleetProviderStatus = _way4TrackOptions.IsConfigured
+            ? liveSnapshot.ProviderStatus
+            : "unconfigured";
+
         var sites = await sitesQuery
             .OrderBy(s => s.Name)
             .Select(s => new WallSiteOptionDto(s.Id, s.Name, s.SiteType))
@@ -67,7 +84,9 @@ public class WallService(
                 CctvTiles: [],
                 FleetTiles: [],
                 DashboardTiles: [],
-                CriticalAlerts: []);
+                CriticalAlerts: [],
+                FleetProviderStatus: effectiveFleetProviderStatus,
+                FleetLastSyncedAtUtc: liveSnapshot.LastSyncedAtUtc);
         }
 
         var permittedIdsList = sites.Select(s => s.Id).ToList();
@@ -117,7 +136,9 @@ public class WallService(
                 CctvTiles: [],
                 FleetTiles: [],
                 DashboardTiles: [],
-                CriticalAlerts: siteCriticalOnly);
+                CriticalAlerts: siteCriticalOnly,
+                FleetProviderStatus: effectiveFleetProviderStatus,
+                FleetLastSyncedAtUtc: liveSnapshot.LastSyncedAtUtc);
         }
 
         var isMixed = publishedLayout.LayoutType == WallLayoutType.Mixed;
@@ -152,34 +173,115 @@ public class WallService(
         List<WallFleetTileDto> fleetTiles = [];
         if (publishedLayout.LayoutType is WallLayoutType.Fleet or WallLayoutType.Mixed)
         {
-            var siteTrips = await dbContext.VehiclesTrips
-                .Where(t => t.SiteId == selectedSite.Id)
-                .OrderBy(t => t.VehicleNumber)
-                .ThenBy(t => t.TripReference)
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-
-            // A Mixed command wall hosted at an office site can display active pilot fleet panels across active sites.
-            if (siteTrips.Count == 0 && isMixed)
+            if (_way4TrackOptions.IsConfigured)
             {
-                var fallbackTripsQuery = dbContext.VehiclesTrips
+                var permittedTripsQuery = dbContext.VehiclesTrips
                     .Include(t => t.Site)
                     .Where(t => t.Site.IsActive)
                     .AsNoTracking();
 
                 if (!hasGlobal)
                 {
-                    var permittedTrips = await fallbackTripsQuery
-                        .Where(t => permittedSiteIds.Contains(t.SiteId))
-                        .OrderBy(t => t.VehicleNumber)
-                        .ThenBy(t => t.TripReference)
-                        .ToListAsync(cancellationToken);
+                    permittedTripsQuery = permittedTripsQuery.Where(t => permittedSiteIds.Contains(t.SiteId));
+                }
 
-                    if (permittedTrips.Count > 0)
+                var permittedTrips = await permittedTripsQuery
+                    .OrderByDescending(t => t.LastGpsAt)
+                    .ToListAsync(cancellationToken);
+
+                var tripById = permittedTrips.ToDictionary(t => t.Id);
+                var tripByVehicleNo = permittedTrips
+                    .GroupBy(t => t.VehicleNumber, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                var tripByTrackerId = permittedTrips
+                    .Where(t => !string.IsNullOrWhiteSpace(t.TrackerId))
+                    .GroupBy(t => t.TrackerId, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                fleetTiles = liveSnapshot.Vehicles.Select(live =>
+                {
+                    VehicleTrip? matchedTrip = null;
+                    if (live.MatchedTripId.HasValue && tripById.TryGetValue(live.MatchedTripId.Value, out var byId))
                     {
-                        siteTrips = permittedTrips;
+                        matchedTrip = byId;
                     }
-                    else if (selectedSite.SiteType == SiteType.Office)
+                    else if (!string.IsNullOrWhiteSpace(live.VehicleNo) &&
+                             tripByVehicleNo.TryGetValue(live.VehicleNo, out var byVehicle))
+                    {
+                        matchedTrip = byVehicle;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(live.Imei) &&
+                             tripByTrackerId.TryGetValue(live.Imei, out var byImei))
+                    {
+                        matchedTrip = byImei;
+                    }
+
+                    return new WallFleetTileDto(
+                        Id: matchedTrip?.Id ?? CreateDeterministicGuid(GetLiveVehicleKey(live)),
+                        VehicleNumber: live.VehicleNo,
+                        TrackerId: string.IsNullOrWhiteSpace(live.Imei) ? live.VehicleNo : live.Imei,
+                        TripReference: matchedTrip?.TripReference ?? (string.IsNullOrWhiteSpace(live.Branch) ? "Way4Track Live" : live.Branch!),
+                        LastLat: live.Latitude,
+                        LastLng: live.Longitude,
+                        LastGpsAt: live.GpsActualTimeUtc ?? live.DeviceDatetimeUtc,
+                        SignalAgeMinutes: live.SignalAgeMinutes,
+                        IsStale: live.IsStale,
+                        LoadStatus: matchedTrip?.LoadStatus ?? live.LoadStatus ?? LoadStatus.Unknown,
+                        Eta: matchedTrip?.Eta,
+                        DwellMinutes: matchedTrip?.DwellMinutes ?? 0,
+                        TelemetryStatus: live.NormalizedStatus,
+                        SpeedKmh: live.SpeedKmh,
+                        HeadingDegrees: live.HeadingDegrees,
+                        IgnitionOn: live.IgnitionOn,
+                        PowerOn: live.PowerOn,
+                        FuelLevel: live.FuelLevel,
+                        OdometerKm: live.OdometerKm,
+                        ExternalVoltage: live.ExternalVoltage,
+                        Location: live.Location,
+                        VehicleType: live.VehicleType,
+                        DeviceModel: live.DeviceModel,
+                        SatelliteCount: live.SatelliteCount,
+                        GpsFixOn: live.GpsFixOn);
+                }).ToList();
+            }
+            else
+            {
+                var siteTrips = await dbContext.VehiclesTrips
+                    .Where(t => t.SiteId == selectedSite.Id)
+                    .OrderBy(t => t.VehicleNumber)
+                    .ThenBy(t => t.TripReference)
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken);
+
+                // Fallback when Way4Track is unconfigured: mixed corporate office displays permitted active site trips.
+                if (siteTrips.Count == 0 && isMixed)
+                {
+                    var fallbackTripsQuery = dbContext.VehiclesTrips
+                        .Include(t => t.Site)
+                        .Where(t => t.Site.IsActive)
+                        .AsNoTracking();
+
+                    if (!hasGlobal)
+                    {
+                        var permittedTrips = await fallbackTripsQuery
+                            .Where(t => permittedSiteIds.Contains(t.SiteId))
+                            .OrderBy(t => t.VehicleNumber)
+                            .ThenBy(t => t.TripReference)
+                            .ToListAsync(cancellationToken);
+
+                        if (permittedTrips.Count > 0)
+                        {
+                            siteTrips = permittedTrips;
+                        }
+                        else if (selectedSite.SiteType == SiteType.Office)
+                        {
+                            siteTrips = await fallbackTripsQuery
+                                .OrderBy(t => t.VehicleNumber)
+                                .ThenBy(t => t.TripReference)
+                                .ToListAsync(cancellationToken);
+                        }
+                    }
+                    else
                     {
                         siteTrips = await fallbackTripsQuery
                             .OrderBy(t => t.VehicleNumber)
@@ -187,33 +289,26 @@ public class WallService(
                             .ToListAsync(cancellationToken);
                     }
                 }
-                else
-                {
-                    siteTrips = await fallbackTripsQuery
-                        .OrderBy(t => t.VehicleNumber)
-                        .ThenBy(t => t.TripReference)
-                        .ToListAsync(cancellationToken);
-                }
-            }
 
-            fleetTiles = siteTrips.Select(t =>
-            {
-                var (age, isStale) = UserAccessHelper.EvaluateFreshness(
-                    t.LastGpsAt, now, threshold, treatMissingAsStale: true);
-                return new WallFleetTileDto(
-                    Id: t.Id,
-                    VehicleNumber: t.VehicleNumber,
-                    TrackerId: t.TrackerId,
-                    TripReference: t.TripReference,
-                    LastLat: t.LastLat,
-                    LastLng: t.LastLng,
-                    LastGpsAt: t.LastGpsAt,
-                    SignalAgeMinutes: age,
-                    IsStale: isStale,
-                    LoadStatus: t.LoadStatus,
-                    Eta: t.Eta,
-                    DwellMinutes: t.DwellMinutes);
-            }).ToList();
+                fleetTiles = siteTrips.Select(t =>
+                {
+                    var (age, isStale) = UserAccessHelper.EvaluateFreshness(
+                        t.LastGpsAt, now, threshold, treatMissingAsStale: true);
+                    return new WallFleetTileDto(
+                        Id: t.Id,
+                        VehicleNumber: t.VehicleNumber,
+                        TrackerId: t.TrackerId,
+                        TripReference: t.TripReference,
+                        LastLat: t.LastLat,
+                        LastLng: t.LastLng,
+                        LastGpsAt: t.LastGpsAt,
+                        SignalAgeMinutes: age,
+                        IsStale: isStale,
+                        LoadStatus: t.LoadStatus,
+                        Eta: t.Eta,
+                        DwellMinutes: t.DwellMinutes);
+                }).ToList();
+            }
         }
 
         List<WallDashboardTileDto> dashboardTiles = [];
@@ -258,7 +353,9 @@ public class WallService(
             CctvTiles: cctvTiles,
             FleetTiles: fleetTiles,
             DashboardTiles: dashboardTiles,
-            CriticalAlerts: criticalAlerts);
+            CriticalAlerts: criticalAlerts,
+            FleetProviderStatus: effectiveFleetProviderStatus,
+            FleetLastSyncedAtUtc: liveSnapshot.LastSyncedAtUtc);
     }
 
     public async Task<IReadOnlyList<WallLayoutDto>> GetWallLayoutsAsync(
@@ -649,6 +746,15 @@ public class WallService(
             idleCycleSeconds = idleTimeoutSeconds,
             panels = defaultPanels
         });
+    }
+
+    private static string GetLiveVehicleKey(Way4TrackVehicleDto vehicle) =>
+        $"way4track:{vehicle.VehicleNo}:{vehicle.Imei}";
+
+    private static Guid CreateDeterministicGuid(string key)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        return new Guid(hash.AsSpan(0, 16));
     }
 
     private static WallLayoutDto MapLayoutDto(WallLayout layout, bool sanitizeAuthor = false) => new(

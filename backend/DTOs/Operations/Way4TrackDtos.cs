@@ -1,0 +1,80 @@
+using BuddyCommand.Api.Models;
+
+namespace BuddyCommand.Api.DTOs.Operations;
+
+public record Way4TrackFuelSensorDto(
+    string PortName,
+    double? Value);
+
+public record Way4TrackVehicleDto(
+    string VehicleNo,
+    string? VehicleName,
+    string? VehicleType,
+    string? DeviceModel,
+    string Imei,
+    string? Company,
+    string? Branch,
+    decimal? Latitude,
+    decimal? Longitude,
+    double? SpeedKmh,
+    double? HeadingDegrees,
+    double? AltitudeMeters,
+    string? RawStatus,
+    string NormalizedStatus,
+    bool? IgnitionOn,
+    string? IgnitionState,
+    bool? PowerOn,
+    string? PowerState,
+    bool? GpsFixOn,
+    string? GpsState,
+    int? SatelliteCount,
+    string? GpsHdop,
+    string? Course,
+    string? Heartbeat,
+    double? OdometerKm,
+    double? CanOdometerMeters,
+    double? ExternalVoltage,
+    double? BatteryPercentage,
+    double? FuelLevel,
+    IReadOnlyList<Way4TrackFuelSensorDto> FuelSensors,
+    string? Location,
+    string? Poi,
+    string? AcState,
+    string? Temperature,
+    string? Humidity,
+    string? DriverName,
+    string? ImmobilizeState,
+    string? SosState,
+    string? Elock,
+    string? Vin,
+    string? IbuttonRfid,
+    DateTimeOffset? GpsActualTimeUtc,
+    DateTimeOffset? DeviceDatetimeUtc,
+    double? SignalAgeMinutes,
+    bool IsStale,
+    Guid? MatchedTripId = null,
+    Guid? MatchedAssetId = null,
+    Guid? MatchedSiteId = null,
+    string? MatchedSiteName = null,
+    string? TripReference = null,
+    LoadStatus? LoadStatus = null);
+
+public record Way4TrackLiveSummaryDto(
+    int TotalVehicles,
+    int MovingCount,
+    int IdleCount,
+    int StoppedCount,
+    int OfflineCount,
+    int StaleCount,
+    int IgnitionOnCount);
+
+public record LiveFleetResponseDto(
+    DateTimeOffset EvaluatedAtUtc,
+    DateTimeOffset? LastSyncedAtUtc,
+    int StaleThresholdMinutes,
+    int PollIntervalSeconds,
+    string ProviderStatus,
+    string? LastError,
+    int VehicleCount,
+    Way4TrackLiveSummaryDto Summary,
+    IReadOnlyList<Way4TrackVehicleDto> Vehicles);

@@ -59,6 +59,15 @@ services:
       MediaMtx__RtspTransport: ${MEDIAMTX_RTSP_TRANSPORT:-tcp}
       MediaMtx__FallbackRtspTemplate: ${MEDIAMTX_FALLBACK_RTSP_TEMPLATE:-}
       Database__AutoMigrateOnStartup: ${DATABASE_AUTO_MIGRATE_ON_STARTUP:-true}
+      Way4Track__Enabled: ${WAY4TRACK_ENABLED:-true}
+      Way4Track__BaseUrl: ${WAY4TRACK_BASE_URL:-http://15.207.135.30}
+      Way4Track__Username: ${WAY4TRACK_USERNAME:-}
+      Way4Track__Password: ${WAY4TRACK_PASSWORD:-}
+      Way4Track__ProjectId: ${WAY4TRACK_PROJECT_ID:-37}
+      Way4Track__PollIntervalSeconds: ${WAY4TRACK_POLL_INTERVAL_SECONDS:-65}
+      Way4Track__MinFetchCooldownSeconds: ${WAY4TRACK_MIN_FETCH_COOLDOWN_SECONDS:-55}
+      Way4Track__RequestTimeoutSeconds: ${WAY4TRACK_REQUEST_TIMEOUT_SECONDS:-15}
+      Way4Track__TokenRefreshMinutes: ${WAY4TRACK_TOKEN_REFRESH_MINUTES:-50}
     networks:
       - ccc_internal
 

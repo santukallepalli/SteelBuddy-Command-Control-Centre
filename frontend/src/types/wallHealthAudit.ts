@@ -1,5 +1,5 @@
 import type { AssetStatus, AssetType, SiteType } from './admin';
-import type { LoadStatus, OperationsSiteOption } from './operations';
+import type { LoadStatus, OperationsSiteOption, Way4TrackProviderStatus } from './operations';
 import type { IncidentSeverity, IncidentStatus } from './shifts';
 
 export type WallLayoutType = 'CCTV' | 'Fleet' | 'Dispatch' | 'Mixed';
@@ -54,6 +54,19 @@ export interface WallFleetTile {
   loadStatus: LoadStatus;
   eta: string | null;
   dwellMinutes: number;
+  telemetryStatus?: string | null;
+  speedKmh?: number | null;
+  headingDegrees?: number | null;
+  ignitionOn?: boolean | null;
+  powerOn?: boolean | null;
+  fuelLevel?: number | null;
+  odometerKm?: number | null;
+  externalVoltage?: number | null;
+  location?: string | null;
+  vehicleType?: string | null;
+  deviceModel?: string | null;
+  satelliteCount?: number | null;
+  gpsFixOn?: boolean | null;
 }
 
 export interface WallDashboardTile {
@@ -93,6 +106,8 @@ export interface WallState {
   fleetTiles: WallFleetTile[];
   dashboardTiles: WallDashboardTile[];
   criticalAlerts: WallCriticalAlert[];
+  fleetProviderStatus?: Way4TrackProviderStatus;
+  fleetLastSyncedAtUtc?: string | null;
 }
 
 export interface CreateWallLayoutPayload {

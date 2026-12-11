@@ -12,6 +12,7 @@ import type {
   FleetTrip,
   FleetTripsResponse,
   GpsFixResult,
+  LiveFleetResponse,
   LoadStatus,
   RecordGpsFixPayload,
   UpdateFleetTripPayload,
@@ -88,6 +89,26 @@ export async function recordGpsFix(
     `/api/v1/fleet/trips/${tripId}/gps-fix`,
     payload
   );
+  return response.data;
+}
+
+export async function getLiveFleet(params?: {
+  status?: string;
+  staleOnly?: boolean;
+  search?: string;
+}): Promise<LiveFleetResponse> {
+  const response = await apiClient.get<LiveFleetResponse>('/api/v1/fleet/live', {
+    params: {
+      status: params?.status || undefined,
+      staleOnly: params?.staleOnly ? true : undefined,
+      search: params?.search?.trim() || undefined,
+    },
+  });
+  return response.data;
+}
+
+export async function refreshLiveFleet(): Promise<LiveFleetResponse> {
+  const response = await apiClient.post<LiveFleetResponse>('/api/v1/fleet/live/refresh');
   return response.data;
 }
 

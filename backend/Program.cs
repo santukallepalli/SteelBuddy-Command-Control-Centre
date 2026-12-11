@@ -20,6 +20,7 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptio
 builder.Services.Configure<OperationsOptions>(builder.Configuration.GetSection(OperationsOptions.SectionName));
 builder.Services.Configure<MediaGatewayOptions>(builder.Configuration.GetSection(MediaGatewayOptions.SectionName));
 builder.Services.Configure<MediaMtxOptions>(builder.Configuration.GetSection(MediaMtxOptions.SectionName));
+builder.Services.Configure<Way4TrackOptions>(builder.Configuration.GetSection(Way4TrackOptions.SectionName));
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -140,6 +141,16 @@ builder.Services.AddHttpClient<IMediaMtxControlClient, MediaMtxControlClient>((s
     }
 });
 builder.Services.AddHostedService<MediaMtxStartupSyncService>();
+builder.Services.AddSingleton<IWay4TrackTokenProvider, Way4TrackTokenProvider>();
+builder.Services.AddSingleton<IWay4TrackLiveStore, Way4TrackLiveStore>();
+builder.Services.AddHttpClient<IWay4TrackClient, Way4TrackClient>((serviceProvider, client) =>
+{
+    var options = serviceProvider.GetRequiredService<IOptions<Way4TrackOptions>>().Value;
+    var timeoutSeconds = options.RequestTimeoutSeconds > 0 ? options.RequestTimeoutSeconds : 15;
+    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+});
+builder.Services.AddSingleton<IWay4TrackSyncService, Way4TrackSyncService>();
+builder.Services.AddHostedService<Way4TrackPollingService>();
 
 var configOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 var csvOrigins = (builder.Configuration["ALLOWED_CORS_ORIGINS"] ?? string.Empty)

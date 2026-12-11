@@ -53,6 +53,17 @@ public interface IOperationsService
         Guid actingUserId,
         CancellationToken cancellationToken = default);
 
+    Task<LiveFleetResponseDto> GetLiveFleetAsync(
+        Guid userId,
+        string? status,
+        bool staleOnly,
+        string? search,
+        CancellationToken cancellationToken = default);
+
+    Task<LiveFleetResponseDto> RefreshLiveFleetAsync(
+        Guid actingUserId,
+        CancellationToken cancellationToken = default);
+
     Task<DashboardsCatalogueResponseDto> GetDashboardsAsync(
         Guid userId,
         Guid? siteId,
@@ -70,10 +81,14 @@ public class OperationsService(
     AppDbContext dbContext,
     IAuditService auditService,
     IOptions<OperationsOptions> operationsOptionsAccessor,
-    IOptions<MediaGatewayOptions> mediaGatewayOptionsAccessor) : IOperationsService
+    IOptions<MediaGatewayOptions> mediaGatewayOptionsAccessor,
+    IOptions<Way4TrackOptions> way4TrackOptionsAccessor,
+    IWay4TrackLiveStore way4TrackLiveStore,
+    IWay4TrackSyncService way4TrackSyncService) : IOperationsService
 {
     private readonly OperationsOptions _operationsOptions = operationsOptionsAccessor.Value;
     private readonly MediaGatewayOptions _mediaGatewayOptions = mediaGatewayOptionsAccessor.Value;
+    private readonly Way4TrackOptions _way4TrackOptions = way4TrackOptionsAccessor.Value;
 
     public async Task<CctvChannelsResponseDto> GetCctvChannelsAsync(
         Guid userId,
@@ -715,6 +730,65 @@ public class OperationsService(
             Trip: MapFleetTripDto(trip, DateTimeOffset.UtcNow, threshold),
             IgnoredAsLateFix: false,
             Reason: null);
+    }
+
+    public async Task<LiveFleetResponseDto> GetLiveFleetAsync(
+        Guid userId,
+        string? status,
+        bool staleOnly,
+        string? search,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var threshold = _operationsOptions.StaleSourceThresholdMinutes;
+        var pollSeconds = _way4TrackOptions.GetEffectivePollIntervalSeconds();
+        var (hasGlobal, permittedSiteIds) =
+            await UserAccessHelper.ResolveOperationalSiteScopeAsync(dbContext, userId, now, cancellationToken);
+
+        return way4TrackLiveStore.GetSnapshot(
+            now,
+            threshold,
+            pollSeconds,
+            hasGlobal,
+            permittedSiteIds,
+            status,
+            staleOnly,
+            search);
+    }
+
+    public async Task<LiveFleetResponseDto> RefreshLiveFleetAsync(
+        Guid actingUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var threshold = _operationsOptions.StaleSourceThresholdMinutes;
+        var pollSeconds = _way4TrackOptions.GetEffectivePollIntervalSeconds();
+        var (hasGlobal, permittedSiteIds) =
+            await UserAccessHelper.ResolveOperationalSiteScopeAsync(dbContext, actingUserId, now, cancellationToken);
+
+        var syncResult = await way4TrackSyncService.SyncOnceAsync(cancellationToken);
+        var snapshot = way4TrackLiveStore.GetSnapshot(
+            DateTimeOffset.UtcNow,
+            threshold,
+            pollSeconds,
+            hasGlobal,
+            permittedSiteIds);
+
+        auditService.Stage(
+            actingUserId,
+            "fleet.way4track_live_refreshed",
+            "Integration",
+            "way4track",
+            new
+            {
+                projectId = _way4TrackOptions.ProjectId,
+                syncSuccess = syncResult.Success,
+                providerStatus = snapshot.ProviderStatus,
+                vehicleCount = snapshot.VehicleCount
+            });
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return snapshot;
     }
 
     public async Task<DashboardsCatalogueResponseDto> GetDashboardsAsync(

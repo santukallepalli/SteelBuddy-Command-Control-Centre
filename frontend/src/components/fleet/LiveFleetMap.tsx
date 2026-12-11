@@ -4,6 +4,7 @@ import L from 'leaflet';
 import { Crosshair, MapPin } from 'lucide-react';
 import type { LoadStatus } from '../../types/operations';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { getLiveTruckVisualMeta, LIVE_TRUCK_LEGEND_ITEMS } from '../../utils/fleetStatus';
 import { CommandButton } from '../ui/CommandButton';
 import { EmptyState } from '../ui/EmptyState';
 
@@ -20,6 +21,20 @@ export interface LiveFleetMapVehicle {
   eta: string | null;
   dwellMinutes: number;
   siteName?: string;
+  telemetryStatus?: string | null;
+  speedKmh?: number | null;
+  headingDegrees?: number | null;
+  ignitionOn?: boolean | null;
+  powerOn?: boolean | null;
+  gpsFixOn?: boolean | null;
+  satelliteCount?: number | null;
+  fuelLevel?: number | null;
+  odometerKm?: number | null;
+  externalVoltage?: number | null;
+  location?: string | null;
+  vehicleType?: string | null;
+  deviceModel?: string | null;
+  gpsActualTimeUtc?: string | null;
 }
 
 interface LiveFleetMapProps {
@@ -77,7 +92,18 @@ interface TruckMarkerPalette {
   borderHex: string;
 }
 
-function getTruckMarkerPalette(vehicle: Pick<LiveFleetMapVehicle, 'isStale' | 'loadStatus'>): TruckMarkerPalette {
+function getTruckMarkerPalette(
+  vehicle: Pick<LiveFleetMapVehicle, 'isStale' | 'loadStatus' | 'telemetryStatus'>
+): TruckMarkerPalette {
+  if (vehicle.telemetryStatus) {
+    const meta = getLiveTruckVisualMeta(vehicle.telemetryStatus);
+    return {
+      accentHex: meta.accentHex,
+      haloRgba: meta.haloRgba,
+      pulseRgba: meta.pulseRgba,
+      borderHex: meta.borderHex,
+    };
+  }
   if (vehicle.isStale) {
     return {
       accentHex: '#D97706',
@@ -175,18 +201,29 @@ function createTruckSvgElement(fillHex: string, sizePx: number): SVGSVGElement {
 
 function TruckLegendIcon({
   colorHex,
+  borderHex,
   showWarningDot = false,
 }: {
   colorHex: string;
+  borderHex?: string;
   showWarningDot?: boolean;
 }) {
+  const strokeProps =
+    borderHex && borderHex !== colorHex
+      ? { stroke: borderHex, strokeWidth: 0.65 }
+      : {};
   return (
     <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
       <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-        <path d="M2 6.5A1.5 1.5 0 0 1 3.5 5H14a1 1 0 0 1 1 1v9H2V6.5Z" fill={colorHex} />
+        <path
+          d="M2 6.5A1.5 1.5 0 0 1 3.5 5H14a1 1 0 0 1 1 1v9H2V6.5Z"
+          fill={colorHex}
+          {...strokeProps}
+        />
         <path
           d="M15 8.5h3.2a1.5 1.5 0 0 1 1.24.66l2.18 3.24c.25.37.38.8.38 1.24V15H15V8.5Z"
           fill={colorHex}
+          {...strokeProps}
         />
         <path d="M16.3 9.8h1.65l1.55 2.3H16.3V9.8Z" fill="#FFFFFF" fillOpacity="0.92" />
         <rect x="2" y="14.5" width="20" height="1.9" rx="0.8" fill="#0D243C" />
@@ -264,8 +301,8 @@ function createVehicleMarkerIcon(
   badge.appendChild(createTruckSvgElement(palette.accentHex, isSelected ? 19 : 18));
   iconSlot.appendChild(badge);
 
-  // Subtle amber warning dot for stale trackers
-  if (vehicle.isStale) {
+  // Subtle amber warning dot only for legacy non-telemetry stale trackers
+  if (!vehicle.telemetryStatus && vehicle.isStale) {
     const warnDot = document.createElement('span');
     warnDot.style.position = 'absolute';
     warnDot.style.top = '2px';
@@ -328,12 +365,20 @@ function buildPopupElement(
   badge.style.borderRadius = '9999px';
   badge.style.fontSize = '10px';
   badge.style.fontWeight = '600';
-  badge.style.border = vehicle.isStale
-    ? '1px solid #FCD34D'
-    : '1px solid #BFDBFE';
-  badge.style.backgroundColor = vehicle.isStale ? '#FFFBEB' : '#EBF3FB';
-  badge.style.color = vehicle.isStale ? '#92400E' : '#005B9F';
-  badge.textContent = vehicle.isStale ? 'Stale Tracker' : vehicle.loadStatus;
+  if (vehicle.telemetryStatus) {
+    const meta = getLiveTruckVisualMeta(vehicle.telemetryStatus);
+    badge.style.border = `1px solid ${meta.badgeBorderHex}`;
+    badge.style.backgroundColor = meta.badgeBgHex;
+    badge.style.color = meta.badgeTextHex;
+    badge.textContent = meta.label;
+  } else {
+    badge.style.border = vehicle.isStale
+      ? '1px solid #FCD34D'
+      : '1px solid #BFDBFE';
+    badge.style.backgroundColor = vehicle.isStale ? '#FFFBEB' : '#EBF3FB';
+    badge.style.color = vehicle.isStale ? '#92400E' : '#005B9F';
+    badge.textContent = vehicle.isStale ? 'Stale Tracker' : vehicle.loadStatus;
+  }
   header.appendChild(badge);
   root.appendChild(header);
 
@@ -360,12 +405,58 @@ function buildPopupElement(
     root.appendChild(row);
   };
 
-  appendRow('Trip Ref', vehicle.tripReference, '#0D243C');
-  appendRow('Tracker', vehicle.trackerId, '#005B9F');
+  appendRow('Trip / Feed', vehicle.tripReference, '#0D243C');
+  appendRow('Tracker / IMEI', vehicle.trackerId, '#005B9F');
+  if (vehicle.vehicleType || vehicle.deviceModel) {
+    appendRow(
+      'Unit',
+      [vehicle.vehicleType, vehicle.deviceModel].filter(Boolean).join(' • '),
+      '#334E68'
+    );
+  }
   if (!readOnly && vehicle.siteName) {
     appendRow('Site', vehicle.siteName, '#334E68');
   }
-  appendRow('Load State', vehicle.loadStatus, '#0D243C');
+  if (vehicle.speedKmh !== null && vehicle.speedKmh !== undefined) {
+    const headingSuffix =
+      vehicle.headingDegrees !== null && vehicle.headingDegrees !== undefined
+        ? ` • ${Math.round(vehicle.headingDegrees)}°`
+        : '';
+    appendRow('Speed / Heading', `${vehicle.speedKmh} km/h${headingSuffix}`, '#0D243C');
+  }
+  if (
+    vehicle.ignitionOn !== null &&
+    vehicle.ignitionOn !== undefined
+  ) {
+    const powerPart =
+      vehicle.powerOn !== null && vehicle.powerOn !== undefined
+        ? ` • Power ${vehicle.powerOn ? 'ON' : 'OFF'}`
+        : '';
+    appendRow(
+      'IGN / Power',
+      `${vehicle.ignitionOn ? 'ON' : 'OFF'}${powerPart}`,
+      vehicle.ignitionOn ? '#047857' : '#475569'
+    );
+  }
+  if (vehicle.gpsFixOn !== null && vehicle.gpsFixOn !== undefined) {
+    const satsPart =
+      vehicle.satelliteCount !== null && vehicle.satelliteCount !== undefined
+        ? ` (${vehicle.satelliteCount} sats)`
+        : '';
+    appendRow('GPS Fix', `${vehicle.gpsFixOn ? 'ON' : 'OFF'}${satsPart}`, '#0D243C');
+  }
+  if (vehicle.fuelLevel !== null && vehicle.fuelLevel !== undefined) {
+    appendRow('Fuel Level', `${vehicle.fuelLevel}`, '#005B9F');
+  }
+  if (vehicle.odometerKm !== null && vehicle.odometerKm !== undefined) {
+    appendRow('Odometer', `${vehicle.odometerKm.toLocaleString('en-IN')} km`, '#0D243C');
+  }
+  if (vehicle.externalVoltage !== null && vehicle.externalVoltage !== undefined) {
+    appendRow('Ext. Voltage', `${vehicle.externalVoltage.toFixed(2)} V`, '#0D243C');
+  }
+  if (!vehicle.telemetryStatus || vehicle.loadStatus !== 'Unknown') {
+    appendRow('Load State', vehicle.loadStatus, '#0D243C');
+  }
   appendRow(
     'Signal Age',
     vehicle.signalAgeMinutes !== null
@@ -373,9 +464,24 @@ function buildPopupElement(
       : 'Unknown',
     vehicle.isStale ? '#B45309' : '#047857'
   );
-  appendRow('Dwell', `${vehicle.dwellMinutes} min`);
-  appendRow('ETA', formatIstDateTime(vehicle.eta));
+  if (vehicle.gpsActualTimeUtc) {
+    appendRow('GPS Time (IST)', formatIstDateTime(vehicle.gpsActualTimeUtc), '#334E68');
+  } else {
+    appendRow('Dwell', `${vehicle.dwellMinutes} min`);
+    appendRow('ETA', formatIstDateTime(vehicle.eta));
+  }
   appendRow('Coords', `${vehicle.lat.toFixed(5)}, ${vehicle.lng.toFixed(5)}`);
+
+  if (vehicle.location) {
+    const locBox = document.createElement('div');
+    locBox.style.marginTop = '5px';
+    locBox.style.paddingTop = '4px';
+    locBox.style.borderTop = '1px solid #E2E8F0';
+    locBox.style.fontSize = '11px';
+    locBox.style.color = '#334E68';
+    locBox.textContent = vehicle.location;
+    root.appendChild(locBox);
+  }
 
   if (readOnly) {
     const foot = document.createElement('div');
@@ -406,7 +512,7 @@ export function LiveFleetMap({
   const mapRef = useRef<L.Map | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
-  const hasAutoFittedRef = useRef<boolean>(false);
+  const lastAutoFittedKeyRef = useRef<string>('');
   const pendingFlySelectionRef = useRef<string | null>(null);
   const completedFlySelectionRef = useRef<string | null>(null);
   const onSelectRef = useRef(onSelectVehicle);
@@ -451,6 +557,16 @@ export function LiveFleetMap({
           v.lng <= 180
       ),
     [vehicles]
+  );
+
+  const mappableVehiclesKey = useMemo(
+    () => mappableVehicles.map((v) => v.id).sort().join('|'),
+    [mappableVehicles]
+  );
+
+  const hasTelemetryStatuses = useMemo(
+    () => mappableVehicles.some((v) => Boolean(v.telemetryStatus)),
+    [mappableVehicles]
   );
 
   const fitAllVehicles = useCallback(
@@ -532,7 +648,7 @@ export function LiveFleetMap({
 
     mapRef.current = map;
     markerLayerRef.current = markerLayer;
-    hasAutoFittedRef.current = false;
+    lastAutoFittedKeyRef.current = '';
 
     const resizeObserver = new ResizeObserver(() => {
       map.invalidateSize();
@@ -550,7 +666,7 @@ export function LiveFleetMap({
       map.remove();
       mapRef.current = null;
       markerLayerRef.current = null;
-      hasAutoFittedRef.current = false;
+      lastAutoFittedKeyRef.current = '';
     };
   }, []);
 
@@ -609,13 +725,15 @@ export function LiveFleetMap({
       markersRef.current.set(vehicle.id, marker);
     }
 
-    if (mappableVehicles.length > 0 && !hasAutoFittedRef.current) {
-      fitAllVehicles(false);
-      hasAutoFittedRef.current = true;
+    if (mappableVehicles.length > 0 && lastAutoFittedKeyRef.current !== mappableVehiclesKey) {
+      if (!selectedIdRef.current) {
+        fitAllVehicles(false);
+      }
+      lastAutoFittedKeyRef.current = mappableVehiclesKey;
     } else if (mappableVehicles.length === 0) {
-      hasAutoFittedRef.current = false;
+      lastAutoFittedKeyRef.current = '';
     }
-  }, [mappableVehicles, readOnly, disableMarkerPopup, fitAllVehicles]);
+  }, [mappableVehicles, mappableVehiclesKey, readOnly, disableMarkerPopup, fitAllVehicles]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -708,22 +826,33 @@ export function LiveFleetMap({
               resetPlacement === 'below-zoom' ? 'max-w-[calc(100%-18.5rem)]' : ''
             }`}
           >
-            <span className="inline-flex items-center gap-1.5">
-              <TruckLegendIcon colorHex="#059669" />
-              Loaded
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <TruckLegendIcon colorHex="#005B9F" />
-              Empty
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <TruckLegendIcon colorHex="#64748B" />
-              Unknown
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <TruckLegendIcon colorHex="#D97706" showWarningDot />
-              Stale Tracker
-            </span>
+            {hasTelemetryStatuses ? (
+              LIVE_TRUCK_LEGEND_ITEMS.map((item) => (
+                <span key={item.state} className="inline-flex items-center gap-1.5">
+                  <TruckLegendIcon colorHex={item.accentHex} borderHex={item.borderHex} />
+                  {item.label}
+                </span>
+              ))
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <TruckLegendIcon colorHex="#059669" />
+                  Loaded
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <TruckLegendIcon colorHex="#005B9F" />
+                  Empty
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <TruckLegendIcon colorHex="#64748B" />
+                  Unknown
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <TruckLegendIcon colorHex="#D97706" showWarningDot />
+                  Stale Tracker
+                </span>
+              </>
+            )}
           </div>
 
           {resetPlacement === 'below-zoom' ? (

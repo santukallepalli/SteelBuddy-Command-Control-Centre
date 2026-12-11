@@ -84,4 +84,34 @@ public class FleetController(IOperationsService operationsService) : ControllerB
             cancellationToken);
         return Ok(result);
     }
+
+    [Authorize(Roles = ReadRoles)]
+    [HttpGet("live")]
+    [ProducesResponseType(typeof(LiveFleetResponseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<LiveFleetResponseDto>> GetLiveFleet(
+        [FromQuery] string? status = null,
+        [FromQuery] bool staleOnly = false,
+        [FromQuery] string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await operationsService.GetLiveFleetAsync(
+            UserAccessHelper.GetRequiredUserId(User),
+            status,
+            staleOnly,
+            search,
+            cancellationToken);
+        return Ok(result);
+    }
+
+    [Authorize(Roles = GpsFixRoles)]
+    [HttpPost("live/refresh")]
+    [ProducesResponseType(typeof(LiveFleetResponseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<LiveFleetResponseDto>> RefreshLiveFleet(
+        CancellationToken cancellationToken = default)
+    {
+        var result = await operationsService.RefreshLiveFleetAsync(
+            UserAccessHelper.GetRequiredUserId(User),
+            cancellationToken);
+        return Ok(result);
+    }
 }

@@ -4,24 +4,39 @@ import {
   CheckCircle2,
   Clock3,
   Edit3,
+  Fuel,
+  Gauge,
   MapPin,
   Navigation,
   Package,
   Plus,
+  Radio,
   RefreshCw,
+  Satellite,
   Search,
   Truck,
+  Zap,
 } from 'lucide-react';
 import { extractApiErrorMessage } from '../../api/client';
 import {
   createFleetTrip,
   getFleetTrips,
+  getLiveFleet,
   recordGpsFix,
+  refreshLiveFleet,
   updateFleetTrip,
 } from '../../api/operationsApi';
 import { useAuth } from '../../context/AuthContext';
-import type { FleetTrip, FleetTripsResponse, LoadStatus } from '../../types/operations';
+import type {
+  FleetTrip,
+  FleetTripsResponse,
+  LiveFleetResponse,
+  LoadStatus,
+  Way4TrackStatus,
+  Way4TrackVehicle,
+} from '../../types/operations';
 import { formatIstDateTime, toLocalDateTimeInputValue } from '../../utils/dateTime';
+import { getLiveTruckVisualMeta } from '../../utils/fleetStatus';
 import { LiveFleetMap, type LiveFleetMapVehicle } from '../../components/fleet/LiveFleetMap';
 import { PageTransition } from '../../components/motion/PageTransition';
 import { StaggerContainer } from '../../components/motion/StaggerContainer';
@@ -49,6 +64,24 @@ function loadStatusBadgeClass(status: LoadStatus): string {
   }
 }
 
+function telemetryStatusBadgeClass(status: Way4TrackStatus): string {
+  return getLiveTruckVisualMeta(status).pillClass;
+}
+
+function getLiveVehicleMapId(vehicle: Way4TrackVehicle): string {
+  return vehicle.matchedTripId ?? `w4t:${vehicle.imei || vehicle.vehicleNo}`;
+}
+
+function formatBoolPillText(label: string, value: boolean | null, rawState: string | null): string {
+  if (value === true) {
+    return `${label}: ON`;
+  }
+  if (value === false) {
+    return `${label}: OFF`;
+  }
+  return `${label}: ${rawState ?? '—'}`;
+}
+
 const fieldClass =
   'w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs text-[#0D243C] placeholder:text-[#94A3B8] outline-none focus:border-[#005B9F] focus:ring-2 focus:ring-[#005B9F]/15';
 
@@ -58,8 +91,11 @@ export function FleetPage() {
   const canRecordGps = gpsFixRoles.some((r) => hasRole(r));
 
   const [data, setData] = useState<FleetTripsResponse | null>(null);
+  const [liveFleet, setLiveFleet] = useState<LiveFleetResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingLive, setRefreshingLive] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'warning'; text: string } | null>(
     null
   );
@@ -70,6 +106,7 @@ export function FleetPage() {
   const [staleOnly, setStaleOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [showAllRegisteredTrips, setShowAllRegisteredTrips] = useState(false);
 
   // Create / Edit Trip modal
   const [tripModalOpen, setTripModalOpen] = useState(false);
@@ -98,27 +135,82 @@ export function FleetPage() {
   const [gpsLateNotice, setGpsLateNotice] = useState<string | null>(null);
   const [submittingGps, setSubmittingGps] = useState(false);
 
-  const loadTrips = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await getFleetTrips({
-        siteId: siteFilter || undefined,
-        loadStatus: loadStatusFilter,
-        staleOnly,
-        search: searchTerm,
-      });
-      setData(response);
-    } catch (err) {
-      setError(extractApiErrorMessage(err, 'Failed to load Fleet GPS monitoring board.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [siteFilter, loadStatusFilter, staleOnly, searchTerm]);
+  const loadTrips = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+
+      const [tripsResult, liveResult] = await Promise.allSettled([
+        getFleetTrips({
+          siteId: siteFilter || undefined,
+          loadStatus: loadStatusFilter,
+          staleOnly,
+          search: searchTerm,
+        }),
+        getLiveFleet({
+          staleOnly,
+          search: searchTerm,
+        }),
+      ]);
+
+      if (tripsResult.status === 'fulfilled') {
+        setData(tripsResult.value);
+        setError(null);
+      } else if (!silent) {
+        setError(
+          extractApiErrorMessage(tripsResult.reason, 'Failed to load Fleet GPS monitoring board.')
+        );
+      }
+
+      if (liveResult.status === 'fulfilled') {
+        setLiveFleet(liveResult.value);
+        setLiveError(null);
+      } else if (!silent) {
+        setLiveError(
+          extractApiErrorMessage(liveResult.reason, 'Unable to load live Way4Track telemetry.')
+        );
+      }
+
+      if (!silent) {
+        setLoading(false);
+      }
+    },
+    [siteFilter, loadStatusFilter, staleOnly, searchTerm]
+  );
 
   useEffect(() => {
-    void loadTrips();
+    void loadTrips(false);
   }, [loadTrips]);
+
+  const uiPollIntervalMs = 20000;
+  const backendSyncSeconds = liveFleet?.pollIntervalSeconds ?? 65;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void loadTrips(true);
+    }, uiPollIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [loadTrips, uiPollIntervalMs]);
+
+  const handleManualRefresh = async () => {
+    setRefreshingLive(true);
+    setLiveError(null);
+    try {
+      if (canRecordGps) {
+        await refreshLiveFleet();
+      }
+      await loadTrips(true);
+    } catch (err) {
+      setLiveError(
+        extractApiErrorMessage(err, 'Failed to trigger live Way4Track GPS refresh.')
+      );
+      await loadTrips(true);
+    } finally {
+      setRefreshingLive(false);
+    }
+  };
 
   const openCreateTripModal = () => {
     setEditingTrip(null);
@@ -289,34 +381,112 @@ export function FleetPage() {
   };
 
   const trips = data?.trips ?? [];
+  const isWay4TrackConfigured =
+    liveFleet !== null && liveFleet.providerStatus !== 'unconfigured';
+
+  const liveVehicles = useMemo(
+    () =>
+      (liveFleet?.vehicles ?? []).filter(
+        (v) => !siteFilter || !v.matchedSiteId || v.matchedSiteId === siteFilter
+      ),
+    [liveFleet?.vehicles, siteFilter]
+  );
+
   const availableVehicles = (data?.vehicleAssets ?? []).filter(
     (v) => !tripSiteId || v.siteId === tripSiteId
   );
 
-  const mapVehicles = useMemo<LiveFleetMapVehicle[]>(
-    () =>
-      trips.map((t) => ({
-        id: t.id,
-        vehicleNumber: t.vehicleNumber,
-        trackerId: t.trackerId,
-        tripReference: t.tripReference,
-        lat: t.lastLat,
-        lng: t.lastLng,
-        loadStatus: t.loadStatus,
-        isStale: t.isStale,
-        signalAgeMinutes: t.signalAgeMinutes,
-        eta: t.eta,
-        dwellMinutes: t.dwellMinutes,
-        siteName: t.siteName,
-      })),
-    [trips]
-  );
+  const tripLookup = useMemo(() => {
+    const byId = new Map<string, FleetTrip>();
+    const byVehicleNo = new Map<string, FleetTrip>();
+    for (const trip of trips) {
+      byId.set(trip.id, trip);
+      if (trip.vehicleNumber) {
+        byVehicleNo.set(trip.vehicleNumber.toUpperCase(), trip);
+      }
+    }
+    return { byId, byVehicleNo };
+  }, [trips]);
+
+  const displayedTrips = useMemo(() => {
+    if (!isWay4TrackConfigured || showAllRegisteredTrips) {
+      return trips;
+    }
+
+    const liveVehicleNos = new Set(liveVehicles.map((v) => v.vehicleNo.toUpperCase()));
+    const liveTripIds = new Set(
+      liveVehicles.map((v) => v.matchedTripId).filter((id): id is string => Boolean(id))
+    );
+
+    return trips.filter(
+      (t) => liveTripIds.has(t.id) || liveVehicleNos.has(t.vehicleNumber.toUpperCase())
+    );
+  }, [isWay4TrackConfigured, showAllRegisteredTrips, trips, liveVehicles]);
+
+  const mapVehicles = useMemo<LiveFleetMapVehicle[]>(() => {
+    if (isWay4TrackConfigured) {
+      return liveVehicles.map((v) => {
+        const matchedTrip =
+          (v.matchedTripId ? tripLookup.byId.get(v.matchedTripId) : undefined) ??
+          tripLookup.byVehicleNo.get(v.vehicleNo.toUpperCase());
+
+        return {
+          id: getLiveVehicleMapId(v),
+          vehicleNumber: v.vehicleNo,
+          trackerId: v.imei || matchedTrip?.trackerId || v.vehicleNo,
+          tripReference:
+            matchedTrip?.tripReference ?? v.tripReference ?? v.branch ?? 'Way4Track Live Feed',
+          lat: v.latitude,
+          lng: v.longitude,
+          loadStatus: matchedTrip?.loadStatus ?? v.loadStatus ?? 'Unknown',
+          isStale: v.isStale,
+          signalAgeMinutes: v.signalAgeMinutes,
+          eta: matchedTrip?.eta ?? null,
+          dwellMinutes: matchedTrip?.dwellMinutes ?? 0,
+          siteName: matchedTrip?.siteName ?? v.matchedSiteName ?? v.branch ?? undefined,
+          telemetryStatus: v.normalizedStatus,
+          speedKmh: v.speedKmh,
+          headingDegrees: v.headingDegrees,
+          ignitionOn: v.ignitionOn,
+          powerOn: v.powerOn,
+          gpsFixOn: v.gpsFixOn,
+          satelliteCount: v.satelliteCount,
+          fuelLevel: v.fuelLevel,
+          odometerKm: v.odometerKm,
+          externalVoltage: v.externalVoltage,
+          location: v.location,
+          vehicleType: v.vehicleType,
+          deviceModel: v.deviceModel,
+          gpsActualTimeUtc: v.gpsActualTimeUtc,
+        };
+      });
+    }
+
+    return trips.map((t) => ({
+      id: t.id,
+      vehicleNumber: t.vehicleNumber,
+      trackerId: t.trackerId,
+      tripReference: t.tripReference,
+      lat: t.lastLat,
+      lng: t.lastLng,
+      loadStatus: t.loadStatus,
+      isStale: t.isStale,
+      signalAgeMinutes: t.signalAgeMinutes,
+      eta: t.eta,
+      dwellMinutes: t.dwellMinutes,
+      siteName: t.siteName,
+    }));
+  }, [isWay4TrackConfigured, liveVehicles, tripLookup, trips]);
 
   useEffect(() => {
-    if (selectedTripId && !trips.some((t) => t.id === selectedTripId)) {
+    if (
+      selectedTripId &&
+      !mapVehicles.some((m) => m.id === selectedTripId) &&
+      !displayedTrips.some((t) => t.id === selectedTripId)
+    ) {
       setSelectedTripId(null);
     }
-  }, [trips, selectedTripId]);
+  }, [mapVehicles, displayedTrips, selectedTripId]);
 
   return (
     <PageTransition className="space-y-6">
@@ -348,13 +518,60 @@ export function FleetPage() {
             variant="primary"
             size="md"
             icon={RefreshCw}
-            loading={loading}
-            onClick={() => void loadTrips()}
+            loading={loading || refreshingLive}
+            onClick={() => void handleManualRefresh()}
           >
-            Refresh Fleet
+            {refreshingLive ? 'Syncing GPS...' : 'Refresh Fleet'}
           </CommandButton>
         </div>
       </div>
+
+      {/* Live Way4Track Sync Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D8E4F0] bg-white px-4 py-2.5 text-xs shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0D243C]">
+            <Radio className="h-3.5 w-3.5 text-[#005B9F]" />
+            Way4Track Telematics
+          </span>
+          {liveFleet?.providerStatus === 'ok' ? (
+            <StatusBadge state="Online" text={`Connected • ${liveFleet.summary.totalVehicles} unit(s)`} />
+          ) : liveFleet?.providerStatus === 'degraded' ? (
+            <StatusBadge state="Warning" text="Degraded (Cached Positions)" />
+          ) : (
+            <StatusBadge state="Degraded" text="Unconfigured" />
+          )}
+          <span className="text-[11px] text-[#627D98]">
+            {isWay4TrackConfigured
+              ? `Upstream GPS sync every ${backendSyncSeconds}s • UI refresh every ${uiPollIntervalMs / 1000}s`
+              : `Auto-refresh every ${uiPollIntervalMs / 1000}s`}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 font-mono-telemetry text-[11px] text-[#334E68]">
+          <span>
+            Last Synced:{' '}
+            <strong className="text-[#0D243C]">
+              {liveFleet?.lastSyncedAtUtc ? formatIstDateTime(liveFleet.lastSyncedAtUtc) : 'Pending'}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      {(liveError || liveFleet?.providerStatus === 'degraded') && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              <strong>Way4Track Live Sync Warning:</strong>{' '}
+              {liveError ?? liveFleet?.lastError ?? 'Upstream GPS API is temporarily unreachable.'}{' '}
+              Showing last known vehicle telemetry.
+            </span>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -389,12 +606,46 @@ export function FleetPage() {
       )}
 
       {/* KPI Strip */}
-      {loading && !data ? (
+      {loading && !data && !liveFleet ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <SkeletonCard key={i} />
           ))}
         </div>
+      ) : isWay4TrackConfigured && liveFleet ? (
+        <StaggerContainer className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <StaggerItem>
+            <MetricCard label="Live Units" value={liveFleet.summary.totalVehicles} icon={Truck} />
+          </StaggerItem>
+          <StaggerItem>
+            <MetricCard
+              label="Moving"
+              value={liveFleet.summary.movingCount}
+              icon={Navigation}
+              accent="cyan"
+            />
+          </StaggerItem>
+          <StaggerItem>
+            <MetricCard label="Idle" value={liveFleet.summary.idleCount} icon={Radio} />
+          </StaggerItem>
+          <StaggerItem>
+            <MetricCard
+              label="Ignition On"
+              value={liveFleet.summary.ignitionOnCount}
+              icon={Zap}
+              accent="gold"
+            />
+          </StaggerItem>
+          <StaggerItem>
+            <MetricCard
+              label="Stale Signals"
+              value={liveFleet.summary.staleCount}
+              icon={Clock3}
+              highlightAlert
+              subtitle={`GPS age > ${liveFleet.staleThresholdMinutes}m`}
+            />
+          </StaggerItem>
+        </StaggerContainer>
       ) : data ? (
         <StaggerContainer className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <StaggerItem>
@@ -539,40 +790,259 @@ export function FleetPage() {
         </GlassCard>
       )}
 
-      {/* Live Fleet Board */}
-      {loading && !data ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div
-              key={i}
-              aria-hidden="true"
-              className="rounded-2xl border border-[#D8E4F0] bg-white p-5 shadow-xs animate-pulse"
-            >
-              <div className="flex items-center justify-between">
-                <div className="h-4 w-32 rounded bg-slate-200" />
-                <div className="h-5 w-16 rounded-full bg-slate-200" />
-              </div>
-              <div className="mt-4 grid grid-cols-3 gap-3">
-                <div className="h-8 rounded-lg bg-slate-100" />
-                <div className="h-8 rounded-lg bg-slate-100" />
-                <div className="h-8 rounded-lg bg-slate-100" />
-              </div>
-              <div className="mt-4 flex justify-between border-t border-[#E2E8F0] pt-3">
-                <div className="h-3 w-28 rounded bg-slate-200" />
-                <div className="h-6 w-20 rounded-lg bg-slate-200" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : trips.length === 0 ? (
+      {/* Live Way4Track Telemetry Cards */}
+      {isWay4TrackConfigured && liveVehicles.length === 0 && !loading ? (
         <EmptyState
-          title="No fleet trips match your filters"
-          description="Clear search or stale filters, or register a new haulage trip."
+          title="No live Way4Track vehicles match your filters"
+          description="Clear search or stale filters, or click Refresh Fleet to sync the latest telemetry."
           icon={Truck}
         />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {trips.map((trip) => {
+      ) : liveVehicles.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0D243C]">
+              Live Way4Track Telematics ({liveVehicles.length})
+            </h3>
+            <span className="font-mono-telemetry text-[11px] text-[#627D98]">
+              Moving: {liveFleet?.summary.movingCount ?? 0} &bull; Idle:{' '}
+              {liveFleet?.summary.idleCount ?? 0} &bull; Stopped:{' '}
+              {(liveFleet?.summary.stoppedCount ?? 0) + (liveFleet?.summary.offlineCount ?? 0)} &bull; IGN On:{' '}
+              {liveFleet?.summary.ignitionOnCount ?? 0}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {liveVehicles.map((v) => {
+              const mapId = getLiveVehicleMapId(v);
+              const isSelected = selectedTripId === mapId;
+              const statusMeta = getLiveTruckVisualMeta(v.normalizedStatus);
+              const primaryFuelSensor = v.fuelSensors[0]?.portName ?? 'Fuel';
+
+              return (
+                <div
+                  key={mapId}
+                  onClick={() => setSelectedTripId(mapId)}
+                  className="cursor-pointer rounded-2xl"
+                >
+                  <GlassCard
+                    interactive
+                    accent={statusMeta.cardAccent}
+                    className={`p-5 ${
+                      isSelected
+                        ? 'ring-2 ring-[#C59648] shadow-[0_10px_28px_-8px_rgba(184,134,53,0.28)]'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono-telemetry text-base font-bold text-[#0D243C]">
+                            {v.vehicleNo}
+                          </span>
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${telemetryStatusBadgeClass(
+                              v.normalizedStatus
+                            )}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                          {v.isStale && <StatusBadge state="Stale" text="Stale Signal" />}
+                          {isSelected && (
+                            <span className="rounded-full border border-[#C59648]/45 bg-[#FDF7E8] px-2 py-0.5 text-[10px] font-semibold text-[#8B5E1A]">
+                              Focused on Map
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-[#334E68]">
+                          {[v.vehicleType, v.deviceModel].filter(Boolean).join(' • ') || 'GPS Tracker Unit'}{' '}
+                          &bull;{' '}
+                          <span className="font-mono-telemetry text-[#005B9F]">
+                            IMEI {v.imei || '—'}
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono-telemetry font-semibold ${
+                            v.ignitionOn
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-300 bg-slate-100 text-[#475569]'
+                          }`}
+                        >
+                          {formatBoolPillText('IGN', v.ignitionOn, v.ignitionState)}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono-telemetry font-semibold ${
+                            v.powerOn
+                              ? 'border-sky-300 bg-sky-50 text-[#005B9F]'
+                              : 'border-rose-300 bg-rose-50 text-rose-800'
+                          }`}
+                        >
+                          {formatBoolPillText('PWR', v.powerOn, v.powerState)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-[#D8E4F0] bg-[#F8FAFC] px-2 py-0.5 font-mono-telemetry text-[#334E68]">
+                          <Satellite className="h-3 w-3 text-[#005B9F]" />
+                          {v.gpsFixOn ? 'GPS ON' : v.gpsState ?? 'GPS'}
+                          {v.satelliteCount !== null ? ` (${v.satelliteCount} sats)` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    {v.location && (
+                      <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#D8E4F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#0D243C]">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#005B9F]" />
+                        <span className="leading-snug">{v.location}</span>
+                      </div>
+                    )}
+
+                    <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl border border-[#D8E4F0] bg-[#F8FAFC] p-3.5 text-xs sm:grid-cols-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-[#627D98]">
+                          <Gauge className="h-3 w-3" />
+                          Speed / Heading
+                        </span>
+                        <span className="mt-0.5 block font-mono-telemetry font-semibold text-[#0D243C]">
+                          {v.speedKmh !== null ? `${v.speedKmh} km/h` : '—'}
+                          {v.headingDegrees !== null ? ` • ${Math.round(v.headingDegrees)}°` : ''}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-[#627D98]">
+                          <Fuel className="h-3 w-3" />
+                          {primaryFuelSensor}
+                        </span>
+                        <span className="mt-0.5 block font-mono-telemetry font-semibold text-[#005B9F]">
+                          {v.fuelLevel !== null ? `${v.fuelLevel}` : '—'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] uppercase tracking-wider text-[#627D98]">
+                          Odometer
+                        </span>
+                        <span className="mt-0.5 block font-mono-telemetry font-semibold text-[#0D243C]">
+                          {v.odometerKm !== null ? `${v.odometerKm.toLocaleString('en-IN')} km` : '—'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-[#627D98]">
+                          <Zap className="h-3 w-3" />
+                          External Voltage
+                        </span>
+                        <span className="mt-0.5 block font-mono-telemetry font-medium text-[#0D243C]">
+                          {v.externalVoltage !== null ? `${v.externalVoltage.toFixed(2)} V` : '—'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] uppercase tracking-wider text-[#627D98]">
+                          GPS Time (IST)
+                        </span>
+                        <span className="mt-0.5 block font-mono-telemetry text-[#334E68]">
+                          {formatIstDateTime(v.gpsActualTimeUtc ?? v.deviceDatetimeUtc)}
+                        </span>
+                        {v.signalAgeMinutes !== null && (
+                          <span
+                            className={`text-[10px] font-mono-telemetry font-semibold ${
+                              v.isStale ? 'text-amber-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            Signal age: {Math.round(v.signalAgeMinutes)}m
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] uppercase tracking-wider text-[#627D98]">
+                          Coordinates (Lat, Lng)
+                        </span>
+                        <span className="mt-0.5 block font-mono-telemetry font-medium text-[#0D243C]">
+                          {v.latitude !== null && v.longitude !== null
+                            ? `${v.latitude.toFixed(5)}, ${v.longitude.toFixed(5)}`
+                            : 'No Fix'}
+                        </span>
+                      </div>
+                    </div>
+                  </GlassCard>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Live Fleet Board (Registered Haulage Trips) */}
+      {(displayedTrips.length > 0 || !isWay4TrackConfigured || trips.length > 0) && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#627D98]">
+              Registered Haulage Trips ({displayedTrips.length})
+            </h3>
+            {isWay4TrackConfigured && trips.length > displayedTrips.length && (
+              <button
+                type="button"
+                onClick={() => setShowAllRegisteredTrips((prev) => !prev)}
+                className="cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#334E68] transition hover:border-[#005B9F] hover:text-[#005B9F]"
+              >
+                {showAllRegisteredTrips
+                  ? 'Hide Unmatched DB Trips'
+                  : `Show Unmatched / Seeded Trips (${trips.length})`}
+              </button>
+            )}
+            {isWay4TrackConfigured && showAllRegisteredTrips && (
+              <button
+                type="button"
+                onClick={() => setShowAllRegisteredTrips(false)}
+                className="cursor-pointer rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#334E68] transition hover:border-[#005B9F] hover:text-[#005B9F]"
+              >
+                Hide Unmatched Trips
+              </button>
+            )}
+          </div>
+
+          {loading && !data ? (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  aria-hidden="true"
+                  className="rounded-2xl border border-[#D8E4F0] bg-white p-5 shadow-xs animate-pulse"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="h-4 w-32 rounded bg-slate-200" />
+                    <div className="h-5 w-16 rounded-full bg-slate-200" />
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-3">
+                    <div className="h-8 rounded-lg bg-slate-100" />
+                    <div className="h-8 rounded-lg bg-slate-100" />
+                    <div className="h-8 rounded-lg bg-slate-100" />
+                  </div>
+                  <div className="mt-4 flex justify-between border-t border-[#E2E8F0] pt-3">
+                    <div className="h-3 w-28 rounded bg-slate-200" />
+                    <div className="h-6 w-20 rounded-lg bg-slate-200" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : displayedTrips.length === 0 ? (
+            isWay4TrackConfigured ? (
+              <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white/70 px-4 py-3 text-xs text-[#627D98]">
+                Active Way4Track units are shown in the live map and telemetry cards above. No
+                matching PostgreSQL haulage trips are currently linked.
+              </div>
+            ) : (
+              <EmptyState
+                title="No fleet trips match your filters"
+                description="Clear search or stale filters, or register a new haulage trip."
+                icon={Truck}
+              />
+            )
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {displayedTrips.map((trip) => {
             const isSelected = selectedTripId === trip.id;
             return (
               <div
@@ -707,6 +1177,8 @@ export function FleetPage() {
               </div>
             );
           })}
+            </div>
+          )}
         </div>
       )}
 

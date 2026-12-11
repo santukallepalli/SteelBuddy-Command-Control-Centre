@@ -44,7 +44,20 @@ public record WallFleetTileDto(
     bool IsStale,
     LoadStatus LoadStatus,
     DateTimeOffset? Eta,
-    int DwellMinutes);
+    int DwellMinutes,
+    string? TelemetryStatus = null,
+    double? SpeedKmh = null,
+    double? HeadingDegrees = null,
+    bool? IgnitionOn = null,
+    bool? PowerOn = null,
+    double? FuelLevel = null,
+    double? OdometerKm = null,
+    double? ExternalVoltage = null,
+    string? Location = null,
+    string? VehicleType = null,
+    string? DeviceModel = null,
+    int? SatelliteCount = null,
+    bool? GpsFixOn = null);
 
 public record WallDashboardTileDto(
     Guid Id,
@@ -84,7 +97,9 @@ public record WallStateDto(
     IReadOnlyList<WallCctvTileDto> CctvTiles,
     IReadOnlyList<WallFleetTileDto> FleetTiles,
     IReadOnlyList<WallDashboardTileDto> DashboardTiles,
-    IReadOnlyList<WallCriticalAlertDto> CriticalAlerts);
+    IReadOnlyList<WallCriticalAlertDto> CriticalAlerts,
+    string FleetProviderStatus = "unconfigured",
+    DateTimeOffset? FleetLastSyncedAtUtc = null);
 
 public record CreateWallLayoutRequest(
     Guid SiteId,

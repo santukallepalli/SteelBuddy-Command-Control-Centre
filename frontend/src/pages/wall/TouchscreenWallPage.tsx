@@ -7,13 +7,18 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock3,
+  Fuel,
+  Gauge,
   Layers,
   LogOut,
+  MapPin,
   Maximize2,
   Minimize2,
   MonitorPlay,
   MoonStar,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
   Truck,
@@ -40,6 +45,7 @@ import type {
   WallState,
 } from '../../types/wallHealthAudit';
 import { formatIstDateTime } from '../../utils/dateTime';
+import { getLiveTruckVisualMeta } from '../../utils/fleetStatus';
 import {
   CameraFullWallOverlay,
   type FullWallCameraItem,
@@ -123,6 +129,65 @@ function getFleetBadgeClass(loadStatus: LoadStatus, isStale: boolean): string {
     case 'Unknown':
       return 'border-slate-300 bg-slate-100 text-slate-700';
   }
+}
+
+function getWallFleetPresentation(
+  tile: Pick<WallFleetTile, 'telemetryStatus' | 'loadStatus' | 'isStale'>
+): {
+  dotClass: string;
+  badgeClass: string;
+  topBarClass: string;
+  headerTintClass: string;
+  iconBoxClass: string;
+  isMoving: boolean;
+  listLabel: string;
+  cardLabel: string;
+} {
+  if (tile.telemetryStatus) {
+    const meta = getLiveTruckVisualMeta(tile.telemetryStatus);
+    return {
+      dotClass: meta.dotClass,
+      badgeClass: meta.pillClass,
+      topBarClass: meta.topBarClass,
+      headerTintClass: meta.headerTintClass,
+      iconBoxClass: meta.iconBoxClass,
+      isMoving: meta.state === 'MOVING',
+      listLabel: meta.label,
+      cardLabel: meta.label,
+    };
+  }
+  const legacyTopBar = tile.isStale
+    ? 'bg-amber-500'
+    : tile.loadStatus === 'Loaded'
+      ? 'bg-emerald-600'
+      : tile.loadStatus === 'Empty'
+        ? 'bg-[#005B9F]'
+        : 'bg-slate-500';
+  const legacyHeaderTint = tile.isStale
+    ? 'border-amber-200/80 bg-amber-50/75'
+    : tile.loadStatus === 'Loaded'
+      ? 'border-emerald-200/80 bg-emerald-50/70'
+      : tile.loadStatus === 'Empty'
+        ? 'border-[#005B9F]/20 bg-[#EBF3FB]/80'
+        : 'border-[#E2E8F0] bg-[#F8FAFC]';
+  const legacyIconBox = tile.isStale
+    ? 'border-amber-300 bg-amber-100 text-amber-800'
+    : tile.loadStatus === 'Loaded'
+      ? 'border-emerald-300 bg-emerald-100 text-emerald-700'
+      : tile.loadStatus === 'Empty'
+        ? 'border-[#005B9F]/30 bg-[#EBF3FB] text-[#005B9F]'
+        : 'border-slate-300 bg-slate-100 text-slate-700';
+
+  return {
+    dotClass: getFleetDotClass(tile.loadStatus, tile.isStale),
+    badgeClass: getFleetBadgeClass(tile.loadStatus, tile.isStale),
+    topBarClass: legacyTopBar,
+    headerTintClass: legacyHeaderTint,
+    iconBoxClass: legacyIconBox,
+    isMoving: false,
+    listLabel: tile.isStale ? 'Stale' : tile.loadStatus,
+    cardLabel: tile.isStale ? 'Stale Tracker' : tile.loadStatus,
+  };
 }
 
 function getCameraGridLayoutClass(count: WallCameraGridCount): string {
@@ -695,6 +760,20 @@ export function TouchscreenWallPage() {
         signalAgeMinutes: t.signalAgeMinutes,
         eta: t.eta,
         dwellMinutes: t.dwellMinutes,
+        telemetryStatus: t.telemetryStatus ?? null,
+        speedKmh: t.speedKmh ?? null,
+        headingDegrees: t.headingDegrees ?? null,
+        ignitionOn: t.ignitionOn ?? null,
+        powerOn: t.powerOn ?? null,
+        gpsFixOn: t.gpsFixOn ?? null,
+        satelliteCount: t.satelliteCount ?? null,
+        fuelLevel: t.fuelLevel ?? null,
+        odometerKm: t.odometerKm ?? null,
+        externalVoltage: t.externalVoltage ?? null,
+        location: t.location ?? null,
+        vehicleType: t.vehicleType ?? null,
+        deviceModel: t.deviceModel ?? null,
+        gpsActualTimeUtc: t.lastGpsAt,
       })),
     [fleetTiles]
   );
@@ -1160,10 +1239,38 @@ export function TouchscreenWallPage() {
                   <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0D243C]">
                     Vehicle Tracking
                   </span>
-                  <span className="inline-flex items-center gap-1.5 font-mono-telemetry text-[10px] font-bold text-emerald-600">
-                    <PulseIndicator variant="online" size="sm" />
-                    LIVE
-                  </span>
+                  {wallState?.fleetProviderStatus === 'ok' ? (
+                    <span
+                      title={
+                        wallState.fleetLastSyncedAtUtc
+                          ? `Way4Track synced at ${formatIstDateTime(wallState.fleetLastSyncedAtUtc)}`
+                          : 'Way4Track telematics connected'
+                      }
+                      className="inline-flex items-center gap-1.5 font-mono-telemetry text-[10px] font-bold text-emerald-700"
+                    >
+                      <PulseIndicator variant="online" size="sm" />
+                      LIVE &bull; Way4Track
+                    </span>
+                  ) : wallState?.fleetProviderStatus === 'degraded' ? (
+                    <span
+                      title="Way4Track upstream temporarily unreachable; showing cached positions"
+                      className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono-telemetry text-[10px] font-bold text-amber-800"
+                    >
+                      DEGRADED &bull; Way4Track
+                    </span>
+                  ) : (
+                    <span
+                      title="Way4Track credentials not configured; showing local/demo trips"
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono-telemetry text-[10px] font-semibold text-[#475569]"
+                    >
+                      LOCAL / DEMO
+                    </span>
+                  )}
+                  {wallState?.fleetLastSyncedAtUtc && (
+                    <span className="hidden font-mono-telemetry text-[10px] text-[#627D98] xl:inline">
+                      {formatIstDateTime(wallState.fleetLastSyncedAtUtc)}
+                    </span>
+                  )}
                 </div>
 
                 {showCctv && (
@@ -1227,6 +1334,7 @@ export function TouchscreenWallPage() {
                     <div className="overflow-y-auto p-1">
                       {fleetTiles.map((trip) => {
                         const isSelected = selectedWallFleetId === trip.id;
+                        const presentation = getWallFleetPresentation(trip);
                         return (
                           <button
                             key={trip.id}
@@ -1239,21 +1347,15 @@ export function TouchscreenWallPage() {
                             }`}
                           >
                             <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${getFleetDotClass(
-                                trip.loadStatus,
-                                trip.isStale
-                              )}`}
+                              className={`h-2 w-2 shrink-0 rounded-full ${presentation.dotClass}`}
                             />
                             <span className="truncate font-mono-telemetry text-[11px] font-semibold text-[#0D243C]">
                               {trip.vehicleNumber}
                             </span>
                             <span
-                              className={`ml-auto shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold leading-none ${getFleetBadgeClass(
-                                trip.loadStatus,
-                                trip.isStale
-                              )}`}
+                              className={`ml-auto shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold leading-none ${presentation.badgeClass}`}
                             >
-                              {trip.isStale ? 'Stale' : trip.loadStatus}
+                              {presentation.listLabel}
                             </span>
                           </button>
                         );
@@ -1264,83 +1366,203 @@ export function TouchscreenWallPage() {
 
                 {/* Floating Selected-Vehicle Detail Card (bottom-left) */}
                 <AnimatePresence mode="wait">
-                  {selectedWallFleetTile && (
-                    <motion.div
-                      key={selectedWallFleetTile.id}
-                      initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                      transition={{ duration: 0.2, ease: 'easeOut' }}
-                      className="absolute bottom-3 left-3 z-[420] w-72 max-w-[calc(100%-1.5rem)] rounded-xl border border-[#D8E4F0] bg-white/94 p-3 shadow-lg backdrop-blur-md sm:w-80"
-                    >
-                      <div className="flex items-start justify-between gap-2 border-b border-[#E2E8F0] pb-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate font-mono-telemetry text-sm font-bold text-[#0D243C]">
-                              {selectedWallFleetTile.vehicleNumber}
-                            </span>
-                            <span
-                              className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${getFleetBadgeClass(
-                                selectedWallFleetTile.loadStatus,
-                                selectedWallFleetTile.isStale
-                              )}`}
-                            >
-                              {selectedWallFleetTile.isStale
-                                ? 'Stale Tracker'
-                                : selectedWallFleetTile.loadStatus}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 font-mono-telemetry text-[11px] text-[#627D98]">
-                            Trip: {selectedWallFleetTile.tripReference}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedWallFleetId(null)}
-                          aria-label="Close vehicle card"
-                          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2 text-[10px] font-semibold text-[#334E68] transition hover:border-[#005B9F] hover:bg-[#EBF3FB] hover:text-[#005B9F]"
-                        >
-                          <X className="h-3 w-3" />
-                          Close
-                        </button>
-                      </div>
+                  {selectedWallFleetTile && (() => {
+                    const selectedPresentation = getWallFleetPresentation(selectedWallFleetTile);
+                    const hasLiveTelemetry = Boolean(selectedWallFleetTile.telemetryStatus);
+                    const isSpeedPositive =
+                      (selectedWallFleetTile.speedKmh ?? 0) > 0 || selectedPresentation.isMoving;
 
-                      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-                        <div>
-                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-[#627D98]">
-                            Tracker ID
-                          </span>
-                          <span className="font-mono-telemetry font-semibold text-[#005B9F]">
-                            {selectedWallFleetTile.trackerId}
-                          </span>
+                    return (
+                      <motion.div
+                        key={selectedWallFleetTile.id}
+                        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                        transition={{ duration: 0.2, ease: 'easeOut' }}
+                        className="absolute bottom-3 left-3 z-[420] w-[320px] max-w-[calc(100%-1.5rem)] overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white/95 shadow-[0_14px_34px_-8px_rgba(13,36,60,0.28)] backdrop-blur-md sm:w-[360px]"
+                      >
+                        {/* 4px Status Accent Bar */}
+                        <div className={`h-1 w-full ${selectedPresentation.topBarClass}`} />
+
+                        {/* Tinted Header Strip */}
+                        <div
+                          className={`flex items-start justify-between gap-2.5 border-b px-3.5 py-2.5 ${selectedPresentation.headerTintClass}`}
+                        >
+                          <div className="flex min-w-0 items-start gap-2.5">
+                            <div
+                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border shadow-2xs ${selectedPresentation.iconBoxClass}`}
+                            >
+                              <Truck className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate font-mono-telemetry text-sm font-bold tracking-tight text-[#0D243C] sm:text-[15px]">
+                                  {selectedWallFleetTile.vehicleNumber}
+                                </span>
+                                <span
+                                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-tight shadow-2xs ${selectedPresentation.badgeClass}`}
+                                >
+                                  {selectedPresentation.isMoving ? (
+                                    <span className="relative flex h-2 w-2">
+                                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
+                                      <span className="relative inline-flex h-2 w-2 rounded-full bg-green-600" />
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${selectedPresentation.dotClass}`}
+                                    />
+                                  )}
+                                  {selectedPresentation.cardLabel}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-[11px] font-medium text-[#475569]">
+                                {selectedWallFleetTile.tripReference} &bull;{' '}
+                                <span className="font-mono-telemetry text-[#005B9F]">
+                                  IMEI {selectedWallFleetTile.trackerId}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedWallFleetId(null)}
+                            aria-label="Close vehicle card"
+                            title="Close vehicle card"
+                            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white/95 px-2 text-[10px] font-semibold text-[#334E68] shadow-2xs transition hover:border-[#005B9F] hover:bg-[#EBF3FB] hover:text-[#005B9F]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>Close</span>
+                          </button>
                         </div>
-                        <div>
-                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-[#627D98]">
-                            Load State
-                          </span>
-                          <span className="font-semibold text-[#0D243C]">
-                            {selectedWallFleetTile.loadStatus}
-                          </span>
+
+                        {/* Highlighted Telemetry Body */}
+                        <div className="space-y-2.5 p-3">
+                          {hasLiveTelemetry ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              {/* 1. Speed */}
+                              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  <Gauge className="h-3 w-3 text-[#005B9F]" />
+                                  Speed
+                                </span>
+                                <span
+                                  className={`mt-1 block font-mono-telemetry text-sm font-bold ${
+                                    isSpeedPositive ? 'text-green-700' : 'text-[#0D243C]'
+                                  }`}
+                                >
+                                  {selectedWallFleetTile.speedKmh !== null &&
+                                  selectedWallFleetTile.speedKmh !== undefined
+                                    ? `${selectedWallFleetTile.speedKmh} km/h`
+                                    : '—'}
+                                </span>
+                              </div>
+
+                              {/* 2. Ignition */}
+                              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  <Power className="h-3 w-3 text-[#005B9F]" />
+                                  Ignition
+                                </span>
+                                <div className="mt-1">
+                                  {selectedWallFleetTile.ignitionOn === true ? (
+                                    <span className="inline-flex items-center rounded-md border border-green-300 bg-green-50 px-2 py-0.5 text-[11px] font-bold text-green-800">
+                                      Ignition ON
+                                    </span>
+                                  ) : selectedWallFleetTile.ignitionOn === false ? (
+                                    <span className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-800">
+                                      Ignition OFF
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                      —
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* 3. Fuel Level */}
+                              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  <Fuel className="h-3 w-3 text-[#005B9F]" />
+                                  Fuel Level
+                                </span>
+                                <span className="mt-1 block font-mono-telemetry text-sm font-bold text-[#005B9F]">
+                                  {selectedWallFleetTile.fuelLevel !== null &&
+                                  selectedWallFleetTile.fuelLevel !== undefined
+                                    ? selectedWallFleetTile.fuelLevel
+                                    : '—'}
+                                </span>
+                              </div>
+
+                              {/* 4. GPS Fix (IST) */}
+                              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  <Clock3 className="h-3 w-3 text-[#005B9F]" />
+                                  GPS Fix (IST)
+                                </span>
+                                <span className="mt-1 block font-mono-telemetry text-[11px] font-semibold leading-snug text-[#0D243C]">
+                                  {selectedWallFleetTile.lastGpsAt
+                                    ? formatIstDateTime(selectedWallFleetTile.lastGpsAt)
+                                    : '—'}
+                                </span>
+                                {selectedWallFleetTile.signalAgeMinutes !== null && (
+                                  <span
+                                    className={`mt-0.5 block font-mono-telemetry text-[10px] font-semibold ${
+                                      selectedWallFleetTile.isStale
+                                        ? 'text-amber-700'
+                                        : 'text-green-700'
+                                    }`}
+                                  >
+                                    {`${Math.round(selectedWallFleetTile.signalAgeMinutes)}m ago`}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  Load State
+                                </span>
+                                <span className="mt-1 block text-xs font-bold text-[#0D243C]">
+                                  {selectedWallFleetTile.loadStatus}
+                                </span>
+                              </div>
+                              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  Dwell Time
+                                </span>
+                                <span className="mt-1 block font-mono-telemetry text-xs font-bold text-[#0D243C]">
+                                  {selectedWallFleetTile.dwellMinutes} min
+                                </span>
+                              </div>
+                              <div className="col-span-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#627D98]">
+                                  <Clock3 className="h-3 w-3 text-[#005B9F]" />
+                                  ETA (IST)
+                                </span>
+                                <span className="mt-1 block font-mono-telemetry text-[11px] font-semibold text-[#0D243C]">
+                                  {selectedWallFleetTile.eta
+                                    ? formatIstDateTime(selectedWallFleetTile.eta)
+                                    : '—'}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedWallFleetTile.location && (
+                            <div className="flex items-start gap-2 rounded-xl border border-[#D8E4F0] bg-[#EBF3FB]/70 px-3 py-2">
+                              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#005B9F]" />
+                              <span className="text-[11px] font-medium leading-snug text-[#0D243C]">
+                                {selectedWallFleetTile.location}
+                              </span>
+                            </div>
+                          )}
                         </div>
-                        <div>
-                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-[#627D98]">
-                            Dwell Time
-                          </span>
-                          <span className="font-mono-telemetry font-semibold text-[#0D243C]">
-                            {selectedWallFleetTile.dwellMinutes} min
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-[#627D98]">
-                            ETA (IST)
-                          </span>
-                          <span className="font-mono-telemetry font-medium text-[#334E68]">
-                            {formatIstDateTime(selectedWallFleetTile.eta)}
-                          </span>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
+                      </motion.div>
+                    );
+                  })()}
                 </AnimatePresence>
               </div>
             </section>

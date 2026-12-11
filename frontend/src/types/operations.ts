@@ -173,6 +173,90 @@ export interface GpsFixResult {
   reason: string | null;
 }
 
+export type Way4TrackStatus = 'MOVING' | 'IDLE' | 'STOP' | 'OFFLINE' | 'UNKNOWN';
+export type Way4TrackProviderStatus = 'ok' | 'degraded' | 'unconfigured';
+
+export interface Way4TrackFuelSensor {
+  portName: string;
+  value: number | null;
+}
+
+export interface Way4TrackVehicle {
+  vehicleNo: string;
+  vehicleName: string | null;
+  vehicleType: string | null;
+  deviceModel: string | null;
+  imei: string;
+  company: string | null;
+  branch: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  speedKmh: number | null;
+  headingDegrees: number | null;
+  altitudeMeters: number | null;
+  rawStatus: string | null;
+  normalizedStatus: Way4TrackStatus;
+  ignitionOn: boolean | null;
+  ignitionState: string | null;
+  powerOn: boolean | null;
+  powerState: string | null;
+  gpsFixOn: boolean | null;
+  gpsState: string | null;
+  satelliteCount: number | null;
+  gpsHdop: string | null;
+  course: string | null;
+  heartbeat: string | null;
+  odometerKm: number | null;
+  canOdometerMeters: number | null;
+  externalVoltage: number | null;
+  batteryPercentage: number | null;
+  fuelLevel: number | null;
+  fuelSensors: Way4TrackFuelSensor[];
+  location: string | null;
+  poi: string | null;
+  acState: string | null;
+  temperature: string | null;
+  humidity: string | null;
+  driverName: string | null;
+  immobilizeState: string | null;
+  sosState: string | null;
+  elock: string | null;
+  vin: string | null;
+  ibuttonRfid: string | null;
+  gpsActualTimeUtc: string | null;
+  deviceDatetimeUtc: string | null;
+  signalAgeMinutes: number | null;
+  isStale: boolean;
+  matchedTripId: string | null;
+  matchedAssetId: string | null;
+  matchedSiteId: string | null;
+  matchedSiteName: string | null;
+  tripReference: string | null;
+  loadStatus: LoadStatus | null;
+}
+
+export interface Way4TrackLiveSummary {
+  totalVehicles: number;
+  movingCount: number;
+  idleCount: number;
+  stoppedCount: number;
+  offlineCount: number;
+  staleCount: number;
+  ignitionOnCount: number;
+}
+
+export interface LiveFleetResponse {
+  evaluatedAtUtc: string;
+  lastSyncedAtUtc: string | null;
+  staleThresholdMinutes: number;
+  pollIntervalSeconds: number;
+  providerStatus: Way4TrackProviderStatus;
+  lastError: string | null;
+  vehicleCount: number;
+  summary: Way4TrackLiveSummary;
+  vehicles: Way4TrackVehicle[];
+}
+
 // =============================================================================
 // Application Dashboards Catalogue
 // =============================================================================
